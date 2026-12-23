@@ -76,7 +76,7 @@ fun GuideHeader(
             val p = focused?.programme
             Text(
                 p?.title ?: focused?.channelName ?: "Pick a show",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -84,7 +84,7 @@ fun GuideHeader(
             p?.subtitle?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                focused?.channelName?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                focused?.channelName?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 1) }
                 if (p != null) {
                     Text("${timeFormat.format(Date(p.start))} – ${timeFormat.format(Date(p.stop))}", style = MaterialTheme.typography.titleSmall)
                     Text("${(p.stop - p.start) / 60_000}m", style = MaterialTheme.typography.titleSmall)
@@ -93,6 +93,8 @@ fun GuideHeader(
                     Text(
                         "${it}m left",
                         style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
                         color = Color.White,
                         modifier = Modifier.background(Color(0xFF000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
                     )
@@ -105,7 +107,7 @@ fun GuideHeader(
         }
         Surface(
             onClick = onPreviewClick,
-            modifier = Modifier.width(390.dp).fillMaxHeight(),
+            modifier = Modifier.width(340.dp).fillMaxHeight(),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
         ) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {

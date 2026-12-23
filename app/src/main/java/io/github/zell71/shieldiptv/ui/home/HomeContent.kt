@@ -93,16 +93,16 @@ private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> 
     Box(
         Modifier
             .fillMaxWidth()
-            .height(330.dp)
+            .height(270.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF5A2A2A), Color(0xFF2A2F4A), Color(0xFF14161C)))),
     ) {
         ChannelLogo(
             card.channel.name,
             card.channel.logoUrl,
-            Modifier.align(Alignment.CenterEnd).padding(end = 40.dp).size(width = 300.dp, height = 170.dp).clip(RoundedCornerShape(16.dp)),
+            Modifier.align(Alignment.CenterEnd).padding(end = 40.dp).size(width = 280.dp, height = 158.dp).clip(RoundedCornerShape(16.dp)),
         )
-        Column(Modifier.align(Alignment.CenterStart).padding(start = 36.dp, end = 380.dp)) {
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 36.dp, end = 350.dp)) {
             Text(
                 "Live now",
                 style = MaterialTheme.typography.labelLarge,
@@ -114,12 +114,12 @@ private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> 
                 card.programmeTitle ?: card.channel.name,
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             val times = if (card.start != null && card.stop != null) " · ${time.format(Date(card.start))} – ${time.format(Date(card.stop))}" else ""
             val left = card.minutesLeft?.let { " · $it min left" } ?: ""
-            Text(card.channel.name + times + left, style = MaterialTheme.typography.titleMedium)
+            Text(card.channel.name + times + left, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             card.description?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -143,9 +143,9 @@ private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> 
 @Composable
 private fun LogoCard(card: HomeCard, onWatch: (HomeCard) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Card(onClick = { onWatch(card) }, modifier = Modifier.size(width = 230.dp, height = 190.dp)) {
+    Card(onClick = { onWatch(card) }, modifier = Modifier.size(width = 210.dp, height = 150.dp)) {
         Column(Modifier.fillMaxSize()) {
-            ChannelLogo(card.channel.name, card.channel.logoUrl, Modifier.fillMaxWidth().height(110.dp))
+            ChannelLogo(card.channel.name, card.channel.logoUrl, Modifier.fillMaxWidth().height(84.dp))
             card.progress?.let { p ->
                 Box(Modifier.fillMaxWidth().height(3.dp).background(colors.onSurface.copy(alpha = 0.2f))) {
                     Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).fillMaxHeight().background(colors.primary))

@@ -122,7 +122,7 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
 @Composable
 private fun CountryPicker(state: LiveTvState, actions: LiveTvActions, modifier: Modifier) {
     Column(
-        modifier.width(360.dp).fillMaxHeight().background(Color(0xF0101114), RoundedCornerShape(16.dp)).padding(16.dp),
+        modifier.width(360.dp).fillMaxHeight().background(Color(0xFF141519), RoundedCornerShape(16.dp)).padding(16.dp),
     ) {
         Text("Countries", style = MaterialTheme.typography.titleLarge)
         Text("Hold OK on a country to pin it to the top", style = MaterialTheme.typography.bodySmall)
@@ -142,7 +142,7 @@ private fun CountryPicker(state: LiveTvState, actions: LiveTvActions, modifier: 
                         onClick = { actions.chooseCountry(group.code) },
                         onLongClick = { actions.togglePinned(group.code) },
                         headlineContent = { Text(group.code + if (group.pinned) "  ★" else "") },
-                        supportingContent = { Text("${group.categories.size} categories") },
+                        supportingContent = { Text(if (group.categories.size == 1) "1 category" else "${group.categories.size} categories") },
                     )
                 }
             }
