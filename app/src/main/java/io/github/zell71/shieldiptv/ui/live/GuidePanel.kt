@@ -32,6 +32,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
+import io.github.zell71.shieldiptv.domain.Catchup
 import io.github.zell71.shieldiptv.domain.MergedChannel
 import io.github.zell71.shieldiptv.ui.common.ChannelLogo
 import java.text.SimpleDateFormat
@@ -43,6 +44,8 @@ data class GuideRowModel(
     val programmes: List<GuideProgramme>,
     val favourite: Boolean,
     val playing: Boolean,
+    /** Start times of shows on this channel you've asked to be reminded about. */
+    val reminderStarts: Set<Long> = emptySet(),
 )
 
 data class NowPlayingModel(
@@ -57,6 +60,8 @@ data class FocusedShow(
     val channelName: String,
     val programme: GuideProgramme?,
     val minutesLeft: Int?,
+    /** What pressing OK does on this show: watch, replay from the start, or set a reminder. */
+    val note: String? = null,
 )
 
 private val timeFormat get() = SimpleDateFormat("h:mm a", Locale.getDefault())
@@ -99,6 +104,10 @@ fun GuideHeader(
                         modifier = Modifier.background(Color(0xFF000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
+            }
+            focused?.note?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             }
             Spacer(Modifier.height(10.dp))
             p?.description?.let {
@@ -144,9 +153,10 @@ fun GuideGrid(
     onShowClick: (Int, GuideProgramme?) -> Unit,
     onChannelLongClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    dayLabel: String = "TODAY",
 ) {
     Column(modifier.fillMaxSize()) {
-        TimeRuler(windowStart, windowEnd)
+        TimeRuler(windowStart, windowEnd, dayLabel)
         Spacer(Modifier.height(4.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(rows, key = { _, r -> r.channel.key }) { index, row ->
@@ -162,12 +172,12 @@ fun GuideGrid(
 }
 
 @Composable
-private fun TimeRuler(from: Long, to: Long) {
+private fun TimeRuler(from: Long, to: Long, dayLabel: String) {
     Row(Modifier.fillMaxWidth().height(30.dp)) {
         Box(
             Modifier.width(LOGO_WIDTH.dp).fillMaxHeight().background(Color(0xFF0B0C10), RoundedCornerShape(4.dp)),
             contentAlignment = Alignment.Center,
-        ) { Text("TODAY", style = MaterialTheme.typography.labelLarge) }
+        ) { Text(dayLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 4.dp)) {
             val width = maxWidth
             var t = from
@@ -217,6 +227,8 @@ private fun GuideRow(
             }
             blocks.forEach { block ->
                 val p = block.programme
+                val replay = p.stop <= now && Catchup.available(row.channel.archiveDays, p.start, p.stop, now)
+                val reminded = p.start in row.reminderStarts
                 Surface(
                     onClick = { onClick(p) },
                     onLongClick = onChannelLongClick,
@@ -227,7 +239,12 @@ private fun GuideRow(
                         .onFocusChanged { if (it.isFocused) onFocus(p) },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
                     colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (block.isNow) colors.primary.copy(alpha = 0.30f) else colors.onSurface.copy(alpha = 0.10f),
+                        containerColor = when {
+                            block.isNow -> colors.primary.copy(alpha = 0.30f)
+                            replay -> colors.tertiary.copy(alpha = 0.22f)
+                            p.stop <= now -> colors.onSurface.copy(alpha = 0.05f)
+                            else -> colors.onSurface.copy(alpha = 0.10f)
+                        },
                         focusedContainerColor = Color.White,
                         focusedContentColor = Color.Black,
                     ),
@@ -235,7 +252,8 @@ private fun GuideRow(
                 ) {
                     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {
                         Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val left = block.minutesLeft?.let { " · ${it}m left" } ?: ""
+                        val left = (block.minutesLeft?.let { " · ${it}m left" } ?: "") +
+                            (if (replay) " · Replay" else "") + (if (reminded) " · Reminder set" else "")
                         Text(
                             "${timeFormat.format(Date(p.start))} – ${timeFormat.format(Date(p.stop))}$left",
                             style = MaterialTheme.typography.labelSmall,
@@ -245,9 +263,11 @@ private fun GuideRow(
                     }
                 }
             }
-            Box(
-                Modifier.offset(x = width * GuideLayout.fraction(now, from, to)).width(2.dp).fillMaxHeight().background(colors.primary)
-            )
+            if (now in from..to) {
+                Box(
+                    Modifier.offset(x = width * GuideLayout.fraction(now, from, to)).width(2.dp).fillMaxHeight().background(colors.primary)
+                )
+            }
         }
     }
 }

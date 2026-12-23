@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- TV only: no touchscreen, and list it on the Android TV home screen -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -26,5 +27,7 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".work.ReminderReceiver" android:exported="false" />
     </application>
 </manifest>

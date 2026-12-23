@@ -15,6 +15,8 @@ data class UiState(
     val nav: NavLayout = NavLayout.Default,
     /** The playlist shown on Home, Live TV, Movies and Series. */
     val activeSourceId: Long? = null,
+    /** Which Home rows show, and in what order. Hidden rows are the "unpinned" ones. */
+    val homeRows: NavLayout = NavLayout.Default,
 )
 
 /** Small settings remembered between launches: pinned countries, open groups, preferred quality. */
@@ -39,6 +41,8 @@ class UiPrefs(context: Context) {
 
     fun setActiveSource(id: Long) = update { it.copy(activeSourceId = id) }
 
+    fun setHomeRows(layout: NavLayout) = update { it.copy(homeRows = layout) }
+
     private fun update(change: (UiState) -> UiState) {
         val next = change(_state.value)
         _state.value = next
@@ -50,6 +54,8 @@ class UiPrefs(context: Context) {
             .putString(NAV_ORDER, next.nav.order.joinToString(","))
             .putStringSet(NAV_UNPINNED, next.nav.unpinned)
             .putLong(ACTIVE_SOURCE, next.activeSourceId ?: -1L)
+            .putString(HOME_ORDER, next.homeRows.order.joinToString(","))
+            .putStringSet(HOME_HIDDEN, next.homeRows.unpinned)
             .apply()
     }
 
@@ -61,6 +67,7 @@ class UiPrefs(context: Context) {
             ?: ChannelMerging.defaultQualityOrder,
         nav = NavLayout.decode(prefs.getString(NAV_ORDER, null), prefs.getStringSet(NAV_UNPINNED, null)?.toSet()),
         activeSourceId = prefs.getLong(ACTIVE_SOURCE, -1L).takeIf { it >= 0 },
+        homeRows = NavLayout.decode(prefs.getString(HOME_ORDER, null), prefs.getStringSet(HOME_HIDDEN, null)?.toSet()),
     )
 
     private companion object {
@@ -71,5 +78,7 @@ class UiPrefs(context: Context) {
         const val NAV_ORDER = "nav_order"
         const val NAV_UNPINNED = "nav_unpinned"
         const val ACTIVE_SOURCE = "active_source"
+        const val HOME_ORDER = "home_order"
+        const val HOME_HIDDEN = "home_hidden"
     }
 }

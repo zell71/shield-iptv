@@ -60,6 +60,8 @@ data class VodOverlayState(
     val paused: Boolean,
     val error: String?,
     val nextLabel: String?,
+    /** A catch-up replay, so Back goes back to live TV. */
+    val replay: Boolean = false,
 )
 
 /** Plays a movie or episode full screen. OK pauses, Left goes back 10 seconds, Right skips 30, Back saves your place. */
@@ -84,6 +86,7 @@ fun VodPlayerScreen(start: PlayRequest, onBack: () -> Unit) {
 
     fun save() {
         val req = current
+        if (req.isCatchup) return // a replayed show isn't kept in Continue watching
         val pos = player.currentPosition
         val dur = player.duration.takeIf { it > 0 } ?: 0L
         scope.launch {
@@ -96,7 +99,7 @@ fun VodPlayerScreen(start: PlayRequest, onBack: () -> Unit) {
 
     LaunchedEffect(current) {
         error = null
-        val url = container.media.playUrl(current.sourceId, current.kind, current.id, current.extension)
+        val url = current.catchupUrl ?: container.media.playUrl(current.sourceId, current.kind, current.id, current.extension)
         if (url == null) {
             error = "The saved login couldn't be read, so this can't play."
             return@LaunchedEffect
@@ -162,12 +165,14 @@ fun VodPlayerScreen(start: PlayRequest, onBack: () -> Unit) {
             VodOverlay(
                 VodOverlayState(
                     title = current.title,
-                    subtitle = if (current.season != null && current.episode != null) "Season ${current.season}, episode ${current.episode}" else null,
+                    subtitle = current.subtitle
+                        ?: if (current.season != null && current.episode != null) "Season ${current.season}, episode ${current.episode}" else null,
                     positionMs = position,
                     durationMs = duration,
                     paused = paused,
                     error = error,
                     nextLabel = current.next.firstOrNull()?.let { "Up next: S${it.season} E${it.episode}" },
+                    replay = current.isCatchup,
                 )
             )
         }
@@ -196,7 +201,7 @@ fun BoxScope.VodOverlay(state: VodOverlayState) {
                 style = MaterialTheme.typography.titleSmall, color = Color.White,
             )
             Text(
-                listOfNotNull(state.nextLabel, "OK pause · ◀ 10s · 30s ▶").joinToString("     "),
+                listOfNotNull(state.nextLabel, "OK pause · ◀ 10s · 30s ▶", if (state.replay) "Back to live TV" else null).joinToString("     "),
                 style = MaterialTheme.typography.titleSmall, color = Color(0xCCFFFFFF),
             )
         }

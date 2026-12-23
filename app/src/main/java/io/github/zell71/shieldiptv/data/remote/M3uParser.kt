@@ -6,6 +6,10 @@ data class M3uEntry(
     val logoUrl: String?,
     val group: String,
     val url: String,
+    /** Catch-up, from catchup, catchup-days and catchup-source (or the playlist header's defaults). */
+    val catchupMode: String? = null,
+    val catchupDays: Int = 0,
+    val catchupSource: String? = null,
 )
 
 data class M3uPlaylist(val epgUrl: String?, val entries: List<M3uEntry>)
@@ -19,6 +23,7 @@ object M3uParser {
         val entries = mutableListOf<M3uEntry>()
         var pending: Map<String, String>? = null
         var pendingName = ""
+        var header = emptyMap<String, String>()
 
         for (raw in lines) {
             val line = raw.trim().removePrefix("\uFEFF")
@@ -26,6 +31,7 @@ object M3uParser {
             when {
                 line.startsWith("#EXTM3U") -> {
                     val attrs = attributes(line)
+                    header = attrs
                     epgUrl = attrs["url-tvg"] ?: attrs["x-tvg-url"]
                 }
                 line.startsWith("#EXTINF") -> {
@@ -42,6 +48,9 @@ object M3uParser {
                             logoUrl = attrs["tvg-logo"]?.takeIf { it.isNotBlank() },
                             group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: "Uncategorised",
                             url = line,
+                            catchupMode = (attrs["catchup"] ?: attrs["catchup-type"] ?: header["catchup"])?.takeIf { it.isNotBlank() },
+                            catchupDays = (attrs["catchup-days"] ?: attrs["timeshift"] ?: header["catchup-days"])?.toIntOrNull()?.coerceIn(0, 30) ?: 0,
+                            catchupSource = (attrs["catchup-source"] ?: header["catchup-source"])?.takeIf { it.isNotBlank() },
                         )
                     }
                     pending = null

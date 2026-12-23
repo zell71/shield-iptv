@@ -79,6 +79,9 @@ data class ChannelInfo(
     val sortOrder: Int,
     val directUrl: String?,
     val guideId: String? = null,
+    val archiveDays: Int = 0,
+    val catchupMode: String? = null,
+    val catchupSource: String? = null,
 )
 
 /** One quality version of a channel. */
@@ -87,6 +90,9 @@ data class ChannelVariant(
     val label: String,
     val qualities: List<String>,
     val directUrl: String?,
+    val archiveDays: Int = 0,
+    val catchupMode: String? = null,
+    val catchupSource: String? = null,
 )
 
 /** One version of a channel as the player's version list shows it. */
@@ -105,7 +111,10 @@ data class MergedChannel(
     val epgChannelId: String?,
     val variants: List<ChannelVariant>,
     val guideId: String? = null,
-)
+) {
+    /** The most days of past shows any version of this channel keeps. */
+    val archiveDays: Int get() = variants.maxOfOrNull { it.archiveDays } ?: 0
+}
 
 object ChannelMerging {
     val defaultQualityOrder = listOf("FHD", "HD", "RAW", "HEVC", "UHD", "4K", "SD")
@@ -129,6 +138,9 @@ object ChannelMerging {
                             label = it.qualities.joinToString(" ").ifEmpty { "Version ${index + 1}" },
                             qualities = it.qualities,
                             directUrl = it.directUrl,
+                            archiveDays = it.archiveDays,
+                            catchupMode = it.catchupMode,
+                            catchupSource = it.catchupSource,
                         )
                     },
                 )

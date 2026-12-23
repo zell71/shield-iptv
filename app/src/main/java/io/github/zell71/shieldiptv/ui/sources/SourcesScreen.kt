@@ -29,7 +29,7 @@ import io.github.zell71.shieldiptv.data.db.SourceEntity
 import io.github.zell71.shieldiptv.ui.common.FormField
 import kotlinx.coroutines.launch
 
-private enum class Mode { List, AddXtream, AddM3u, Tmdb }
+private enum class Mode { List, AddXtream, AddM3u, Tmdb, HomeRows }
 
 // A free, no-login free-to-air list for testing. Only added when you press its button.
 private const val SAMPLE_NAME = "Sydney free-to-air (test)"
@@ -41,6 +41,8 @@ private const val SAMPLE_GUIDE = "https://i.mjh.nz/au/Sydney/epg.xml.gz"
 fun SourcesScreen(startAdding: Boolean = false) {
     val repo = LocalAppContainer.current.repository
     val media = LocalAppContainer.current.media
+    val uiPrefs = LocalAppContainer.current.uiPrefs
+    val ui by uiPrefs.state.collectAsState()
     val scope = rememberCoroutineScope()
     val sources by repo.sources.collectAsState(initial = emptyList())
     val refreshing by repo.refreshing.collectAsState()
@@ -77,6 +79,7 @@ fun SourcesScreen(startAdding: Boolean = false) {
             onSave = { key -> media.tmdbKey = key; mode = Mode.List },
             onRemove = { media.tmdbKey = null; mode = Mode.List },
         )
+        Mode.HomeRows -> HomeRowsContent(ui.homeRows, onChange = uiPrefs::setHomeRows, onDone = { mode = Mode.List })
         Mode.List -> Column(Modifier.fillMaxSize()) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Button(onClick = { mode = Mode.AddXtream }) { Text("Add Xtream login") }
@@ -91,10 +94,17 @@ fun SourcesScreen(startAdding: Boolean = false) {
                     Text(if (refreshing) "Refreshing..." else "Refresh all")
                 }
                 OutlinedButton(onClick = { mode = Mode.Tmdb }) { Text("Pictures (TMDB key)") }
+                OutlinedButton(onClick = { mode = Mode.HomeRows }) { Text("Home rows") }
             }
             Spacer(Modifier.height(16.dp))
             if (sources.isEmpty()) {
                 Text("No sources yet. Your logins are stored encrypted on this device only.")
+            } else {
+                Text(
+                    "Playlists, movies and series refresh in the background every 12 hours, and each guide when it has under a day left.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
             }
             LazyColumn {
                 item(key = "credits") {

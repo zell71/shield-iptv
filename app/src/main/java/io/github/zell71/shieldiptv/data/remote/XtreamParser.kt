@@ -11,6 +11,8 @@ data class XtreamAccount(
     val expiresAt: Long?,
     val maxConnections: Int?,
     val activeConnections: Int?,
+    /** The provider's time zone, which catch-up start times are written in. */
+    val timeZone: String? = null,
 )
 
 data class XtreamCategory(val id: String, val name: String)
@@ -23,6 +25,8 @@ data class XtreamStream(
     val logoUrl: String?,
     val epgChannelId: String?,
     val hasArchive: Boolean,
+    /** How many days of past shows the provider keeps for this channel, 0 for none. */
+    val archiveDays: Int = 0,
 )
 
 /** Parses Xtream Codes player_api.php replies. Fields switch between numbers, strings and nulls. */
@@ -40,6 +44,7 @@ object XtreamParser {
             expiresAt = user.str("exp_date")?.toLongOrNull(),
             maxConnections = user.str("max_connections")?.toIntOrNull(),
             activeConnections = user.str("active_cons")?.toIntOrNull(),
+            timeZone = (root["server_info"] as? JsonObject)?.str("timezone")?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -60,6 +65,7 @@ object XtreamParser {
                 logoUrl = o.str("stream_icon")?.takeIf { it.isNotBlank() },
                 epgChannelId = o.str("epg_channel_id")?.takeIf { it.isNotBlank() },
                 hasArchive = o.str("tv_archive") == "1",
+                archiveDays = if (o.str("tv_archive") == "1") o.str("tv_archive_duration")?.toIntOrNull()?.coerceIn(0, 30) ?: 1 else 0,
             )
         }
 

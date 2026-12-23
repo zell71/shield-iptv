@@ -5,6 +5,7 @@ import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -150,6 +151,67 @@ abstract class GuideDao {
             "WHERE ch.sourceId = :sourceId ORDER BY f.addedAt, ch.sortOrder"
     )
     abstract fun observeFavouriteChannels(sourceId: Long): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM reminders WHERE sourceId = :sourceId AND stop > :after ORDER BY start")
+    abstract fun observeReminders(sourceId: Long, after: Long): Flow<List<ReminderEntity>>
+
+    @Query("SELECT * FROM reminders WHERE stop > :after ORDER BY start")
+    abstract fun observeAllReminders(after: Long): Flow<List<ReminderEntity>>
+
+    @Query("SELECT * FROM reminders WHERE stop > :after ORDER BY start")
+    abstract suspend fun allReminders(after: Long): List<ReminderEntity>
+
+    @Upsert
+    abstract suspend fun addReminder(reminder: ReminderEntity)
+
+    @Query("DELETE FROM reminders WHERE sourceId = :sourceId AND channelKey = :channelKey AND start = :start")
+    abstract suspend fun removeReminder(sourceId: Long, channelKey: String, start: Long)
+
+    @Query("DELETE FROM reminders WHERE stop < :before")
+    abstract suspend fun trimReminders(before: Long)
+
+    @Query("DELETE FROM reminders WHERE sourceId = :sourceId")
+    abstract suspend fun deleteReminders(sourceId: Long)
+
+    @Query("SELECT * FROM custom_groups WHERE sourceId = :sourceId ORDER BY createdAt")
+    abstract fun observeGroups(sourceId: Long): Flow<List<CustomGroupEntity>>
+
+    @Insert
+    abstract suspend fun insertGroup(group: CustomGroupEntity): Long
+
+    @Query("DELETE FROM custom_groups WHERE id = :groupId")
+    abstract suspend fun deleteGroupRow(groupId: Long)
+
+    @Query("DELETE FROM custom_group_channels WHERE groupId = :groupId")
+    abstract suspend fun clearGroup(groupId: Long)
+
+    @Transaction
+    open suspend fun deleteGroup(groupId: Long) {
+        clearGroup(groupId)
+        deleteGroupRow(groupId)
+    }
+
+    @Query("SELECT * FROM custom_group_channels WHERE sourceId = :sourceId")
+    abstract fun observeGroupMembers(sourceId: Long): Flow<List<CustomGroupChannelEntity>>
+
+    @Upsert
+    abstract suspend fun addToGroup(member: CustomGroupChannelEntity)
+
+    @Query("DELETE FROM custom_group_channels WHERE groupId = :groupId AND channelKey = :channelKey")
+    abstract suspend fun removeFromGroup(groupId: Long, channelKey: String)
+
+    @Query(
+        "SELECT ch.* FROM channels ch INNER JOIN custom_group_channels g " +
+            "ON g.sourceId = ch.sourceId AND g.channelKey = lower(ch.baseName) " +
+            "WHERE g.groupId = :groupId ORDER BY g.addedAt, ch.sortOrder"
+    )
+    abstract fun observeGroupChannels(groupId: Long): Flow<List<ChannelEntity>>
+
+    @Query("DELETE FROM custom_group_channels WHERE sourceId = :sourceId")
+    abstract suspend fun deleteGroupMembers(sourceId: Long)
+
+    @Query("DELETE FROM custom_groups WHERE sourceId = :sourceId")
+    abstract suspend fun deleteGroups(sourceId: Long)
 
     @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND baseName LIKE :pattern ESCAPE '\\' ORDER BY (baseName LIKE :prefix ESCAPE '\\') DESC, sortOrder LIMIT :limit")
     abstract suspend fun searchChannels(sourceId: Long, pattern: String, prefix: String, limit: Int): List<ChannelEntity>

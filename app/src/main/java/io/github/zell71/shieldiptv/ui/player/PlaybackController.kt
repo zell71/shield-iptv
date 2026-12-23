@@ -97,7 +97,17 @@ class PlaybackController(
         main.launch { startCurrent() }
     }
 
+    /** What was playing before the last stop, so a catch-up replay can hand back to live TV. */
+    private var last: NowPlaying? = null
+
+    /** Plays the channel that was on before the last stop, if any. */
+    fun resumeLast() {
+        val s = last ?: return
+        play(s.sourceId, s.channels, s.index)
+    }
+
     fun stop() {
+        _state.value?.let { last = it }
         endWatch()
         loadJob?.cancel()
         exo?.stop()

@@ -5,6 +5,10 @@ import io.github.zell71.shieldiptv.data.db.CategoryEntity
 import io.github.zell71.shieldiptv.data.db.CategoryPrefEntity
 import io.github.zell71.shieldiptv.data.db.ChannelEntity
 import io.github.zell71.shieldiptv.data.db.FavouriteEntity
+import io.github.zell71.shieldiptv.data.db.ReminderEntity
+import io.github.zell71.shieldiptv.data.db.CustomGroupEntity
+import io.github.zell71.shieldiptv.data.db.CustomGroupChannelEntity
+import io.github.zell71.shieldiptv.domain.Catchup
 import io.github.zell71.shieldiptv.data.db.GuideChannelEntity
 import io.github.zell71.shieldiptv.data.db.ProgrammeEntity
 import io.github.zell71.shieldiptv.data.db.SourceEntity
@@ -47,6 +51,7 @@ class SourceRepository(
     private val guideClient: GuideClient,
 ) {
     private val refreshLock = Mutex()
+    private var lastTimeZone: String? = null
     private val guideLock = Mutex()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
@@ -61,6 +66,60 @@ class SourceRepository(
         db.guide().observeProgrammes(sourceId, guideIds.take(900), from, to).map { rows -> rows.map { it.toGuide() } }
 
     fun favourites(sourceId: Long) = db.guide().observeFavourites(sourceId)
+
+    fun reminders(sourceId: Long) = db.guide().observeReminders(sourceId, System.currentTimeMillis() - 6 * 60 * 60 * 1000L)
+    fun allReminders() = db.guide().observeAllReminders(System.currentTimeMillis() - 6 * 60 * 60 * 1000L)
+
+    /** Sets or clears a reminder for a show that hasn't started. Returns true when one is now set. */
+    suspend fun toggleReminder(sourceId: Long, channel: MergedChannel, programme: GuideProgramme): Boolean {
+        val existing = db.guide().allReminders(0).any { it.sourceId == sourceId && it.channelKey == channel.key && it.start == programme.start }
+        if (existing) {
+            db.guide().removeReminder(sourceId, channel.key, programme.start)
+        } else {
+            db.guide().addReminder(ReminderEntity(sourceId, channel.key, programme.start, programme.stop, channel.name, programme.title))
+        }
+        db.guide().trimReminders(System.currentTimeMillis() - 24 * 60 * 60 * 1000L)
+        return !existing
+    }
+
+    suspend fun removeReminder(reminder: ReminderEntity) =
+        db.guide().removeReminder(reminder.sourceId, reminder.channelKey, reminder.start)
+
+    suspend fun upcomingReminders(): List<ReminderEntity> = db.guide().allReminders(System.currentTimeMillis())
+
+    fun groups(sourceId: Long) = db.guide().observeGroups(sourceId)
+    fun groupMembers(sourceId: Long) = db.guide().observeGroupMembers(sourceId)
+    fun groupChannels(groupId: Long): Flow<List<MergedChannel>> =
+        db.guide().observeGroupChannels(groupId).map { rows -> ChannelMerging.merge(rows.map { it.toInfo() }) }
+
+    suspend fun createGroup(sourceId: Long, name: String, first: MergedChannel?): Long {
+        val id = db.guide().insertGroup(CustomGroupEntity(sourceId = sourceId, name = name.trim().take(40), createdAt = System.currentTimeMillis()))
+        if (first != null) db.guide().addToGroup(CustomGroupChannelEntity(id, sourceId, first.key, System.currentTimeMillis()))
+        return id
+    }
+
+    suspend fun deleteGroup(groupId: Long) = db.guide().deleteGroup(groupId)
+
+    suspend fun setInGroup(sourceId: Long, groupId: Long, channel: MergedChannel, inGroup: Boolean) {
+        if (inGroup) db.guide().addToGroup(CustomGroupChannelEntity(groupId, sourceId, channel.key, System.currentTimeMillis()))
+        else db.guide().removeFromGroup(groupId, channel.key)
+    }
+
+    /**
+     * The address for a show that already aired, on a channel with catch-up. It carries the login,
+     * so it is never logged or shown. Null when the channel or the show can't be replayed.
+     */
+    suspend fun catchupUrl(sourceId: Long, channel: MergedChannel, programme: GuideProgramme, now: Long): String? {
+        val variant = channel.variants.filter { it.archiveDays > 0 }.maxByOrNull { it.archiveDays } ?: return null
+        if (!Catchup.available(variant.archiveDays, programme.start, programme.stop, now)) return null
+        val source = db.sources().get(sourceId) ?: return null
+        variant.directUrl?.let { direct ->
+            return Catchup.m3uUrl(direct, variant.catchupMode, variant.catchupSource, programme.start, programme.stop, now)
+        }
+        val login = secrets.get(sourceId)?.toLogin() ?: return null
+        val (minutes, start) = Catchup.xtreamParts(programme.start, programme.stop, source.serverTimeZone)
+        return XtreamUrls.timeshift(login, minutes, start, variant.streamId)
+    }
 
     fun favouriteChannels(sourceId: Long): Flow<List<MergedChannel>> =
         db.guide().observeFavouriteChannels(sourceId).map { rows -> ChannelMerging.merge(rows.map { it.toInfo() }) }
@@ -134,6 +193,9 @@ class SourceRepository(
         db.guide().deleteGuideChannels(sourceId)
         db.guide().deleteFavourites(sourceId)
         db.guide().deleteWatch(sourceId)
+        db.guide().deleteReminders(sourceId)
+        db.guide().deleteGroupMembers(sourceId)
+        db.guide().deleteGroups(sourceId)
         db.media().replaceMovies(sourceId, emptyList(), emptyList())
         db.media().replaceSeries(sourceId, emptyList(), emptyList())
         db.media().deleteProgress(sourceId)
@@ -159,6 +221,7 @@ class SourceRepository(
         if (!force && last != null && System.currentTimeMillis() - last < MIN_REFRESH_GAP_MS) return@withLock
         _refreshing.value = true
         try {
+            lastTimeZone = null
             val stored = secrets.get(sourceId)
                 ?: throw SourceException("The saved login couldn't be read. Remove and add this source again.")
             val (categories, channels) = when (source.type) {
@@ -171,7 +234,8 @@ class SourceRepository(
             db.channels().replaceAll(sourceId, categories, withGuideIds(channels, guideChannels))
             val fresh = db.sources().get(sourceId) ?: source
             db.sources().update(
-                fresh.copy(lastRefreshedAt = System.currentTimeMillis(), lastError = null, channelCount = channels.size)
+                fresh.copy(lastRefreshedAt = System.currentTimeMillis(), lastError = null, channelCount = channels.size,
+                    serverTimeZone = lastTimeZone ?: fresh.serverTimeZone)
             )
         } catch (e: Exception) {
             val fresh = db.sources().get(sourceId) ?: source
@@ -246,6 +310,7 @@ class SourceRepository(
     private suspend fun loadXtream(sourceId: Long, stored: SourceSecrets): Pair<List<CategoryEntity>, List<ChannelEntity>> {
         val login = stored.toLogin() ?: throw SourceException("The saved login is incomplete")
         val account = xtream.account(login)
+        lastTimeZone = account.timeZone
         if (!account.status.equals("Active", ignoreCase = true)) {
             throw SourceException("The provider says this account is ${account.status.lowercase()}")
         }
@@ -270,6 +335,7 @@ class SourceRepository(
                 epgChannelId = s.epgChannelId,
                 sortOrder = s.num,
                 directUrl = null,
+                archiveDays = s.archiveDays,
             )
         }
         return categories to channels
@@ -296,6 +362,10 @@ class SourceRepository(
                 epgChannelId = e.tvgId,
                 sortOrder = index,
                 directUrl = e.url,
+                // A playlist that marks catch-up without saying how long is read as a week.
+                archiveDays = if (e.catchupMode != null || e.catchupSource != null) e.catchupDays.takeIf { it > 0 } ?: 7 else 0,
+                catchupMode = e.catchupMode,
+                catchupSource = e.catchupSource,
             )
         }.distinctBy { it.streamId }
         return categories to channels
@@ -343,6 +413,9 @@ fun ChannelEntity.toInfo() = ChannelInfo(
     sortOrder = sortOrder,
     directUrl = directUrl,
     guideId = guideId,
+    archiveDays = archiveDays,
+    catchupMode = catchupMode,
+    catchupSource = catchupSource,
 )
 
 fun ProgrammeEntity.toGuide() = GuideProgramme(channelId, start, stop, title, subtitle, description)

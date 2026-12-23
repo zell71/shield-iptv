@@ -13,6 +13,7 @@ import io.github.zell71.shieldiptv.data.remote.M3uClient
 import io.github.zell71.shieldiptv.data.remote.XtreamClient
 import io.github.zell71.shieldiptv.data.secure.SecretStore
 import io.github.zell71.shieldiptv.ui.player.PlaybackController
+import io.github.zell71.shieldiptv.work.ReminderScheduler
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,12 @@ class AppContainer(context: Context) {
     val repository = SourceRepository(db, secrets, xtream, M3uClient(http), GuideClient(http))
     val media = MediaRepository(db, repository, secrets, xtream, ArtworkClient(http))
     val playback = PlaybackController(context.applicationContext, repository, uiPrefs, appScope)
+    val reminderScheduler = ReminderScheduler(context.applicationContext)
+
+    /** Alarms don't survive a restart, so the saved reminders are set again when the app starts. */
+    fun rescheduleReminders() {
+        appScope.launch { reminderScheduler.scheduleAll(repository.upcomingReminders()) }
+    }
 
     /** Runs on every launch: refreshes playlists, and any guide that's running low, in the background. */
     fun refreshOnLaunch() {

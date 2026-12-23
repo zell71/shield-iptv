@@ -43,45 +43,66 @@ fun AppShell() {
     var grid by remember { mutableStateOf<MediaGridRef?>(null) }
     var vod by remember { mutableStateOf<PlayRequest?>(null) }
 
-    vod?.let { request ->
-        VodPlayerScreen(request, onBack = { vod = null })
-        return
+    val container = LocalAppContainer.current
+    Box(Modifier.fillMaxSize()) {
+        val request = vod
+        when {
+            request != null -> VodPlayerScreen(request, onBack = {
+                vod = null
+                // After a replay, go back to the live channel you were on.
+                if (request.isCatchup) container.playback.resumeLast()
+            })
+            fullScreen -> PlayerScreen(onBack = { fullScreen = false })
+            else -> MainFrame(
+                selected, { selected = it }, detail, { detail = it }, grid, { grid = it },
+                onVod = { vod = it }, onFullScreen = { fullScreen = true },
+            )
+        }
+        ReminderBanner(onWatching = { vod = null; fullScreen = true })
     }
-    if (fullScreen) {
-        PlayerScreen(onBack = { fullScreen = false })
-        return
-    }
+}
 
+@Composable
+private fun MainFrame(
+    selected: Destination,
+    setSelected: (Destination) -> Unit,
+    detail: MediaRef?,
+    setDetail: (MediaRef?) -> Unit,
+    grid: MediaGridRef?,
+    setGrid: (MediaGridRef?) -> Unit,
+    onVod: (PlayRequest) -> Unit,
+    onFullScreen: () -> Unit,
+) {
     val prefs = LocalAppContainer.current.uiPrefs
     val ui by prefs.state.collectAsState()
     val sources by LocalAppContainer.current.repository.sources.collectAsState(initial = emptyList())
     val playlists = sources.map { PlaylistChoice(it.id, it.name, it.type) }
     AppFrame(
         selected, ui.nav,
-        NavActions(select = { selected = it; detail = null; grid = null }, setLayout = prefs::setNav,
-            choosePlaylist = { prefs.setActiveSource(it); detail = null; grid = null }),
+        NavActions(select = { setSelected(it); setDetail(null); setGrid(null) }, setLayout = prefs::setNav,
+            choosePlaylist = { prefs.setActiveSource(it); setDetail(null); setGrid(null) }),
         playlists = playlists,
         activePlaylist = ui.activeSourceId,
     ) {
         val open = detail
         if (open != null) {
-            BackHandler { detail = null }
-            MediaDetailScreen(open, onPlay = { vod = it })
+            BackHandler { setDetail(null) }
+            MediaDetailScreen(open, onPlay = { onVod(it) })
             return@AppFrame
         }
         val all = grid
         if (all != null) {
-            BackHandler { grid = null }
-            MediaGridScreen(all, onOpen = { detail = it })
+            BackHandler { setGrid(null) }
+            MediaGridScreen(all, onOpen = { setDetail(it) })
             return@AppFrame
         }
         when (selected) {
-            Destination.Movies -> MediaBrowseScreen(KIND_MOVIE, onOpen = { detail = it }, onPlay = { vod = it }, onSeeAll = { grid = it })
-            Destination.Series -> MediaBrowseScreen(KIND_SERIES, onOpen = { detail = it }, onPlay = { vod = it }, onSeeAll = { grid = it })
-            Destination.Home -> HomeScreen(onFullScreen = { fullScreen = true })
-            Destination.LiveTv -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = false)
-            Destination.Favourites -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = true)
-            Destination.Search -> SearchScreen(onOpen = { detail = it }, onFullScreen = { fullScreen = true })
+            Destination.Movies -> MediaBrowseScreen(KIND_MOVIE, onOpen = { setDetail(it) }, onPlay = { onVod(it) }, onSeeAll = { setGrid(it) })
+            Destination.Series -> MediaBrowseScreen(KIND_SERIES, onOpen = { setDetail(it) }, onPlay = { onVod(it) }, onSeeAll = { setGrid(it) })
+            Destination.Home -> HomeScreen(onFullScreen = { onFullScreen() })
+            Destination.LiveTv -> LiveTvScreen(onFullScreen = { onFullScreen() }, favouritesOnly = false, onReplay = { onVod(it) })
+            Destination.Favourites -> LiveTvScreen(onFullScreen = { onFullScreen() }, favouritesOnly = true, onReplay = { onVod(it) })
+            Destination.Search -> SearchScreen(onOpen = { setDetail(it) }, onFullScreen = { onFullScreen() })
             Destination.Settings -> SourcesScreen(startAdding = false)
             Destination.AddPlaylist -> SourcesScreen(startAdding = true)
             else -> ComingSoon(selected.label)

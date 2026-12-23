@@ -14,6 +14,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import io.github.zell71.shieldiptv.ui.common.FormField
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.tv.material3.OutlinedButton
+import androidx.tv.material3.Button
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +35,18 @@ import io.github.zell71.shieldiptv.domain.CountryGroup
 
 const val FAVOURITES_KEY = "*favourites"
 const val COUNTRY_KEY = "*country"
+const val GROUP_PREFIX = "group:"
+
+/** The menu you get by holding OK on a channel: favourites and your own groups. */
+data class ChannelMenuState(
+    val channelName: String,
+    val favourite: Boolean,
+    val groups: List<Triple<Long, String, Boolean>>,
+    /** The group tab you're on, which can be deleted from here. */
+    val currentGroup: Pair<Long, String>? = null,
+    val naming: Boolean = false,
+    val newName: String = "",
+)
 
 data class GuideTab(val key: String, val label: String)
 
@@ -46,6 +65,12 @@ data class LiveTvState(
     val nowPlaying: NowPlayingModel?,
     val focused: FocusedShow?,
     val showHidden: Boolean = false,
+    /** Earlier or later in the guide: the label for the day shown, and whether you've moved off now. */
+    val dayLabel: String = "TODAY",
+    val movedFromNow: Boolean = false,
+    val menu: ChannelMenuState? = null,
+    /** A short message after an action, such as "Reminder set". */
+    val notice: String? = null,
 )
 
 /** The chosen country's categories, for hiding and unhiding in the country picker. */
@@ -65,6 +90,16 @@ class LiveTvActions(
     val toggleFavourite: (Int) -> Unit = {},
     val openFullScreen: () -> Unit = {},
     val refreshGuide: () -> Unit = {},
+    val shiftWindow: (Int) -> Unit = {},
+    val backToNow: () -> Unit = {},
+    val openMenu: (Int) -> Unit = {},
+    val closeMenu: () -> Unit = {},
+    val menuFavourite: () -> Unit = {},
+    val menuGroup: (Long) -> Unit = {},
+    val menuStartNewGroup: () -> Unit = {},
+    val menuNewName: (String) -> Unit = {},
+    val menuSaveNewGroup: () -> Unit = {},
+    val menuDeleteGroup: (Long) -> Unit = {},
 )
 
 /**
@@ -91,11 +126,17 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+            TimeControls(state, actions)
+            Spacer(Modifier.height(8.dp))
             if (state.rows.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (state.selectedKey == FAVOURITES_KEY) "Hold OK on a channel's logo to add it to Favourites." else "Pick a category above.",
+                        when {
+                            state.selectedKey == FAVOURITES_KEY -> "Hold OK on a channel's logo, then pick Add to Favourites."
+                            state.selectedKey?.startsWith(GROUP_PREFIX) == true -> "Hold OK on a channel's logo to add it to this group."
+                            else -> "Pick a category above."
+                        },
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
@@ -107,9 +148,23 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                     now = state.now,
                     onShowFocus = actions.focusShow,
                     onShowClick = actions.clickShow,
-                    onChannelLongClick = actions.toggleFavourite,
+                    onChannelLongClick = actions.openMenu,
+                    dayLabel = state.dayLabel,
                 )
             }
+        }
+        state.notice?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)
+                    .background(Color(0xE0202228), RoundedCornerShape(10.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
+            )
+        }
+        state.menu?.let { menu ->
+            BackHandler(onBack = actions.closeMenu)
+            ChannelMenu(menu, actions, Modifier.align(Alignment.Center))
         }
         if (state.countryPickerOpen) {
             BackHandler(onBack = actions.closeCountryPicker)
@@ -173,3 +228,86 @@ private fun CountryPicker(state: LiveTvState, actions: LiveTvActions, modifier: 
     }
 }
 
+
+/** Move the guide earlier for catch-up, or later to plan ahead. */
+@Composable
+private fun TimeControls(state: LiveTvState, actions: LiveTvActions) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CompactButton("‹ Day") { actions.shiftWindow(-12) }
+        CompactButton("‹ 2h") { actions.shiftWindow(-1) }
+        CompactButton("Now", highlighted = !state.movedFromNow) { actions.backToNow() }
+        CompactButton("2h ›") { actions.shiftWindow(1) }
+        CompactButton("Day ›") { actions.shiftWindow(12) }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (state.movedFromNow) "Shows marked Replay can be watched from the start" else "Go earlier to replay shows that already aired",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+        )
+    }
+}
+
+@Composable
+private fun CompactButton(label: String, highlighted: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+    }
+}
+
+/** Hold OK on a channel: add it to Favourites or to one of your own groups, or start a new group. */
+@Composable
+private fun ChannelMenu(menu: ChannelMenuState, actions: LiveTvActions, modifier: Modifier) {
+    Column(
+        modifier.width(440.dp).background(Color(0xFF141519), RoundedCornerShape(16.dp)).padding(18.dp),
+    ) {
+        Text(menu.channelName, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        Spacer(Modifier.height(8.dp))
+        if (menu.naming) {
+            FormField(label = "New group name", value = menu.newName, onValueChange = actions.menuNewName)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = actions.menuSaveNewGroup, enabled = menu.newName.isNotBlank()) { Text("Make group") }
+                OutlinedButton(onClick = actions.closeMenu) { Text("Cancel") }
+            }
+            return@Column
+        }
+        LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            item(key = "fav") {
+                ListItem(
+                    selected = false,
+                    onClick = actions.menuFavourite,
+                    headlineContent = { Text(if (menu.favourite) "Remove from Favourites" else "Add to Favourites") },
+                )
+            }
+            menu.groups.forEach { (id, name, inGroup) ->
+                item(key = "group-$id") {
+                    ListItem(
+                        selected = false,
+                        onClick = { actions.menuGroup(id) },
+                        headlineContent = { Text(if (inGroup) "Remove from $name" else "Add to $name") },
+                        trailingContent = { if (inGroup) Text("✓") },
+                    )
+                }
+            }
+            item(key = "new") {
+                ListItem(selected = false, onClick = actions.menuStartNewGroup, headlineContent = { Text("New group…") })
+            }
+            menu.currentGroup?.let { (id, name) ->
+                item(key = "delete") {
+                    ListItem(selected = false, onClick = { actions.menuDeleteGroup(id) }, headlineContent = { Text("Delete the $name group") })
+                }
+            }
+            item(key = "close") {
+                ListItem(selected = false, onClick = actions.closeMenu, headlineContent = { Text("Cancel") })
+            }
+        }
+    }
+}

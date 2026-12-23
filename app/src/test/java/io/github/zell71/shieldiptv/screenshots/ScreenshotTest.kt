@@ -42,6 +42,11 @@ import io.github.zell71.shieldiptv.ui.theme.ShieldIptvTheme
 import java.util.TimeZone
 import org.junit.Before
 import org.junit.Rule
+import io.github.zell71.shieldiptv.ui.live.ChannelMenuState
+import io.github.zell71.shieldiptv.ui.live.guideDayLabel
+import io.github.zell71.shieldiptv.ui.shell.ReminderCard
+import io.github.zell71.shieldiptv.data.db.ReminderEntity
+import io.github.zell71.shieldiptv.ui.sources.HomeRowsContent
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -259,6 +264,95 @@ class ScreenshotTest {
             FakeVideo("Movie playing")
             VodOverlay(VodOverlayState("Quiet Valley", "Season 2, episode 2", 1_000_000, 2_700_000, paused = true, error = null,
                 nextLabel = "Up next: S2 E3"))
+        }
+    }
+
+    /** Sample channels where the first five keep a week of past shows. */
+    private fun catchupChannels() = SampleData.channels.mapIndexed { i, ch ->
+        if (i < 5) ch.copy(variants = ch.variants.map { it.copy(archiveDays = 7) }) else ch
+    }
+
+    @Test fun guideReplay() = shot("18-guide-replay") {
+        val pastStart = windowStart - GUIDE_WINDOW_MS
+        val past = SampleData.programmes(pastStart).groupBy { it.channelId }
+        val c = catchupChannels()
+        val rows = c.take(7).map { ch -> GuideRowModel(ch, past[ch.guideId].orEmpty(), favourite = true, playing = false) }
+        val focusedProgramme = rows[1].programmes.first { it.stop <= SampleData.NOW && it.start >= pastStart }
+        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            LiveTvContent(
+                state = LiveTvState(
+                    sources = listOf(1L to "Pulse"), sourceId = 1L, countries = SampleData.groups, country = "UK",
+                    countryPickerOpen = false,
+                    tabs = guideTabs(SampleData.groups, "UK", favouritesOnly = false, groups = listOf(7L to "Sport", 8L to "Kids")),
+                    selectedKey = FAVOURITES_KEY, rows = rows, windowStart = pastStart, windowEnd = windowStart,
+                    now = SampleData.NOW, nowPlaying = null,
+                    focused = focusedShow(rows, 1, focusedProgramme, SampleData.NOW),
+                    dayLabel = guideDayLabel(pastStart, SampleData.NOW), movedFromNow = true,
+                ),
+                actions = LiveTvActions(),
+                preview = {},
+            )
+        }
+    }
+
+    @Test fun channelMenu() = shot("19-channel-menu") {
+        val c = catchupChannels()
+        val rows = c.take(7).mapIndexed { i, ch ->
+            val later = byGuide[ch.guideId].orEmpty().filter { it.start > SampleData.NOW }
+            GuideRowModel(ch, byGuide[ch.guideId].orEmpty(), favourite = true, playing = false,
+                reminderStarts = if (i == 3) later.take(1).map { it.start }.toSet() else emptySet())
+        }
+        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            LiveTvContent(
+                state = LiveTvState(
+                    sources = listOf(1L to "Pulse"), sourceId = 1L, countries = SampleData.groups, country = "UK",
+                    countryPickerOpen = false,
+                    tabs = guideTabs(SampleData.groups, "UK", favouritesOnly = false, groups = listOf(7L to "Sport", 8L to "Kids")),
+                    selectedKey = FAVOURITES_KEY, rows = rows, windowStart = windowStart, windowEnd = windowEnd,
+                    now = SampleData.NOW, nowPlaying = null,
+                    focused = focusedShow(rows, 3, rows[3].programmes.firstOrNull { it.start > SampleData.NOW }, SampleData.NOW),
+                    menu = ChannelMenuState(
+                        channelName = c[2].name, favourite = true,
+                        groups = listOf(Triple(7L, "Sport", false), Triple(8L, "Kids", true)),
+                    ),
+                ),
+                actions = LiveTvActions(),
+                preview = {},
+            )
+        }
+    }
+
+    @Test fun reminderBanner() = shot("20-reminder") {
+        val c = SampleData.channels
+        Box(Modifier.fillMaxSize()) {
+            AppFrame(Destination.Home, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+                HomeContent(
+                    buildHomeState(true, listOf(c[0], c[4], c[8], c[10]), listOf(c[2]), listOf(c[0]), programmes, SampleData.NOW),
+                    onWatch = {},
+                )
+            }
+            ReminderCard(
+                ReminderEntity(1, c[4].key, SampleData.NOW + 2 * 60_000, SampleData.NOW + 62 * 60_000, c[4].name, "Saturday Night Footy"),
+                SampleData.NOW, onWatch = {}, onDismiss = {},
+            )
+        }
+    }
+
+    @Test fun homeRows() = shot("21-home-rows") {
+        AppFrame(Destination.Settings, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            HomeRowsContent(
+                NavLayout(listOf("live_now", "most", "favourites", "continue"), setOf("continue")),
+                onChange = {}, onDone = {},
+                refreshNote = "Playlists, movies and series refresh in the background every 12 hours.",
+            )
+        }
+    }
+
+    @Test fun replayPlayer() = shot("22-replay-player") {
+        Box(Modifier.fillMaxSize()) {
+            FakeVideo("Replay")
+            VodOverlay(VodOverlayState("Bridge Of Lies", "7mate · aired Wed 23 Dec, 5:00 PM", 900_000, 3_600_000, paused = false,
+                error = null, nextLabel = null, replay = true))
         }
     }
 

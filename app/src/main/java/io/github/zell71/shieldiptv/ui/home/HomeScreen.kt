@@ -12,6 +12,7 @@ import io.github.zell71.shieldiptv.LocalAppContainer
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.domain.NavLayout
 import io.github.zell71.shieldiptv.domain.WatchStats
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -52,6 +53,7 @@ fun HomeScreen(onFullScreen: () -> Unit) {
     }.collectAsState(initial = emptyList())
 
     var heroIndex by remember { mutableIntStateOf(0) }
+    val ui by container.uiPrefs.state.collectAsState()
     val state = buildHomeState(
         hasSource = sourceId != null,
         favourites = favourites,
@@ -60,6 +62,7 @@ fun HomeScreen(onFullScreen: () -> Unit) {
         programmes = programmes,
         now = now,
         heroIndex = heroIndex,
+        layout = ui.homeRows,
     )
     LaunchedEffect(state.heroes.size) {
         while (state.heroes.size > 1) {
@@ -88,6 +91,7 @@ fun buildHomeState(
     programmes: List<GuideProgramme>,
     now: Long,
     heroIndex: Int = 0,
+    layout: NavLayout = NavLayout.Default,
 ): HomeState {
     if (!hasSource) return HomeState(emptyList(), 0, emptyList(), "Add a playlist from the menu to get started.")
     if (favourites.isEmpty() && recent.isEmpty()) {
@@ -111,19 +115,40 @@ fun buildHomeState(
     val favouriteCards = cards(favourites)
     val recentCards = cards(recent)
     val mostCards = cards(most)
-    val heroes = (favouriteCards + mostCards + recentCards)
+    val shown = layout.pinned(HomeRows.keys)
+    val heroes = if (HomeRows.LIVE_NOW !in shown) emptyList() else (favouriteCards + mostCards + recentCards)
         .filter { it.programmeTitle != null }
         .distinctBy { it.channel.key }
         .take(6)
-        .ifEmpty { (favouriteCards + recentCards).take(1) }
+        .ifEmpty { if (HomeRows.LIVE_NOW in shown) (favouriteCards + recentCards).take(1) else emptyList() }
     return HomeState(
         heroes = heroes,
         heroIndex = if (heroes.isEmpty()) 0 else heroIndex % heroes.size,
-        rows = listOf(
-            HomeRow("Favourite channels", favouriteCards),
-            HomeRow("Continue watching", recentCards),
-            HomeRow("Most watched", mostCards),
-        ),
+        rows = shown.mapNotNull { key ->
+            when (key) {
+                HomeRows.FAVOURITES -> HomeRow("Favourite channels", favouriteCards)
+                HomeRows.CONTINUE -> HomeRow("Continue watching", recentCards)
+                HomeRows.MOST -> HomeRow("Most watched", mostCards)
+                else -> null
+            }
+        },
         emptyMessage = null,
     )
+}
+
+/** The Home rows you can show, hide and reorder in Settings. */
+object HomeRows {
+    const val LIVE_NOW = "live_now"
+    const val FAVOURITES = "favourites"
+    const val CONTINUE = "continue"
+    const val MOST = "most"
+    val keys = listOf(LIVE_NOW, FAVOURITES, CONTINUE, MOST)
+
+    fun label(key: String) = when (key) {
+        LIVE_NOW -> "Live now banner"
+        FAVOURITES -> "Favourite channels"
+        CONTINUE -> "Continue watching"
+        MOST -> "Most watched"
+        else -> key
+    }
 }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -20,6 +22,7 @@ import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.data.toInfo
 import io.github.zell71.shieldiptv.domain.CategoryGrouping
+import io.github.zell71.shieldiptv.domain.Catchup
 import io.github.zell71.shieldiptv.domain.ChannelMerging
 import io.github.zell71.shieldiptv.domain.CountryGroup
 import io.github.zell71.shieldiptv.domain.MergedChannel
@@ -31,12 +34,20 @@ import kotlinx.coroutines.launch
 const val GUIDE_WINDOW_MS = 2 * 60 * 60 * 1000L
 
 /** Tabs across the guide: the country picker, Favourites, then the chosen country's categories. */
-fun guideTabs(countries: List<CountryGroup>, country: String?, favouritesOnly: Boolean, showHidden: Boolean = false): List<GuideTab> {
-    if (favouritesOnly) return listOf(GuideTab(FAVOURITES_KEY, "Favourites"))
+fun guideTabs(
+    countries: List<CountryGroup>,
+    country: String?,
+    favouritesOnly: Boolean,
+    showHidden: Boolean = false,
+    groups: List<Pair<Long, String>> = emptyList(),
+): List<GuideTab> {
+    val own = groups.map { (id, name) -> GuideTab("$GROUP_PREFIX$id", name) }
+    if (favouritesOnly) return listOf(GuideTab(FAVOURITES_KEY, "Favourites")) + own
     val group = countries.firstOrNull { it.code == country }
     return buildList {
         add(GuideTab(COUNTRY_KEY, "${country ?: "Country"} ▾"))
         add(GuideTab(FAVOURITES_KEY, "Favourites"))
+        addAll(own)
         group?.categories?.filter { showHidden || !it.hidden }?.forEach { add(GuideTab(it.key, it.name)) }
     }
 }
@@ -44,15 +55,45 @@ fun guideTabs(countries: List<CountryGroup>, country: String?, favouritesOnly: B
 fun focusedShow(rows: List<GuideRowModel>, rowIndex: Int, programme: GuideProgramme?, now: Long): FocusedShow? {
     val row = rows.getOrNull(rowIndex) ?: rows.firstOrNull() ?: return null
     val p = programme ?: GuideLayout.nowAndNext(row.programmes, now).first
+    val note = when {
+        p == null -> "Press OK to watch"
+        p.start <= now && p.stop > now -> "Press OK to watch"
+        p.stop <= now && Catchup.available(row.channel.archiveDays, p.start, p.stop, now) -> "Press OK to watch it from the start"
+        p.stop <= now -> "This channel doesn't keep past shows"
+        p.start in row.reminderStarts -> "Reminder set. Press OK to cancel it"
+        else -> "Press OK for a reminder when it starts"
+    }
     return FocusedShow(
         channelName = row.channel.name,
         programme = p,
         minutesLeft = p?.takeIf { it.start <= now && it.stop > now }?.let { ((it.stop - now + 59_999) / 60_000).toInt() },
+        note = note,
     )
 }
 
+/** "Today", "Yesterday", "Tomorrow" or the date, for the guide's ruler. */
+fun guideDayLabel(windowStart: Long, now: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val day = java.time.Instant.ofEpochMilli(windowStart).atZone(zone).toLocalDate()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    return when (day) {
+        today -> "TODAY"
+        today.minusDays(1) -> "YESTERDAY"
+        today.plusDays(1) -> "TOMORROW"
+        else -> day.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")).uppercase()
+    }
+}
+
+/** How far the guide can move: a week back for catch-up, two days ahead. In 2-hour steps. */
+const val EARLIEST_STEP = -84
+const val LATEST_STEP = 24
+
 @Composable
-fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
+fun LiveTvScreen(
+    onFullScreen: () -> Unit,
+    favouritesOnly: Boolean = false,
+    onReplay: (io.github.zell71.shieldiptv.ui.media.PlayRequest) -> Unit = {},
+) {
     val container = LocalAppContainer.current
     val repo = container.repository
     val playback = container.playback
@@ -80,6 +121,15 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
     val favouriteChannels by remember(sourceId) { repo.favouriteChannels(sourceId) }.collectAsState(initial = emptyList())
     val ui by container.uiPrefs.state.collectAsState()
     val playing by playback.state.collectAsState()
+    val reminderRows by remember(sourceId) { repo.reminders(sourceId) }.collectAsState(initial = emptyList())
+    val groupRows by remember(sourceId) { repo.groups(sourceId) }.collectAsState(initial = emptyList())
+    val memberRows by remember(sourceId) { repo.groupMembers(sourceId) }.collectAsState(initial = emptyList())
+    var notice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) { if (notice != null) { delay(4_000); notice = null } }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var menuIndex by remember { mutableStateOf<Int?>(null) }
+    var naming by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
 
     val groups = remember(categoryRows, prefRows, ui.pinnedCountries, ui.showHidden) {
         CategoryGrouping.group(
@@ -93,7 +143,7 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
     var chosenCountry by rememberSaveable(sourceId) { mutableStateOf<String?>(null) }
     val country = chosenCountry ?: groups.firstOrNull()?.code
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
-    val tabs = guideTabs(groups, country, favouritesOnly, ui.showHidden)
+    val tabs = guideTabs(groups, country, favouritesOnly, ui.showHidden, groupRows.map { it.id to it.name })
 
     var chosenKey by rememberSaveable(sourceId, favouritesOnly) { mutableStateOf<String?>(null) }
     val selectedKey = chosenKey?.takeIf { k -> tabs.any { it.key == k } }
@@ -103,12 +153,18 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
     val categoryChannelRows by remember(sourceId, selectedCategory?.key) {
         if (selectedCategory == null) flowOf(emptyList()) else repo.channels(sourceId, selectedCategory.categoryIds)
     }.collectAsState(initial = emptyList())
-    val channels: List<MergedChannel> = when (selectedKey) {
-        FAVOURITES_KEY -> favouriteChannels
-        else -> remember(categoryChannelRows) { ChannelMerging.merge(categoryChannelRows.map { it.toInfo() }) }
+    val selectedGroupId = selectedKey?.takeIf { it.startsWith(GROUP_PREFIX) }?.removePrefix(GROUP_PREFIX)?.toLongOrNull()
+    val groupChannels by remember(selectedGroupId) {
+        if (selectedGroupId == null) flowOf(emptyList()) else repo.groupChannels(selectedGroupId)
+    }.collectAsState(initial = emptyList())
+    val categoryChannels = remember(categoryChannelRows) { ChannelMerging.merge(categoryChannelRows.map { it.toInfo() }) }
+    val channels: List<MergedChannel> = when {
+        selectedKey == FAVOURITES_KEY -> favouriteChannels
+        selectedGroupId != null -> groupChannels
+        else -> categoryChannels
     }
 
-    val windowStart = GuideLayout.windowStart(now)
+    val windowStart = GuideLayout.windowStart(now) + step * GUIDE_WINDOW_MS
     val windowEnd = windowStart + GUIDE_WINDOW_MS
     val guideIds = channels.mapNotNull { it.guideId }.distinct() + listOfNotNull(playing?.channel?.guideId)
     val programmes by remember(sourceId, guideIds, windowStart) {
@@ -116,6 +172,7 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
     }.collectAsState(initial = emptyList())
     val byGuideId = programmes.groupBy { it.channelId }
     val favouriteKeys = favouriteRows.map { it.channelKey }.toSet()
+    val remindersByChannel = reminderRows.groupBy({ it.channelKey }, { it.start })
 
     if (categoryRows.isEmpty()) {
         Message(
@@ -144,6 +201,7 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
             programmes = byGuideId[c.guideId].orEmpty(),
             favourite = c.key in favouriteKeys,
             playing = playing?.sourceId == sourceId && playing?.channel?.key == c.key,
+            reminderStarts = remindersByChannel[c.key].orEmpty().toSet(),
         )
     }
     var focusedRow by remember(selectedKey) { mutableStateOf(0) }
@@ -164,6 +222,19 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
         nowPlaying = nowPlaying,
         focused = focusedShow(rows, focusedRow, focusedProgramme, now),
         showHidden = ui.showHidden,
+        dayLabel = guideDayLabel(windowStart, now),
+        movedFromNow = step != 0,
+        menu = menuIndex?.let { i -> channels.getOrNull(i) }?.let { c ->
+            ChannelMenuState(
+                channelName = c.name,
+                favourite = c.key in favouriteKeys,
+                groups = groupRows.map { g -> Triple(g.id, g.name, memberRows.any { it.groupId == g.id && it.channelKey == c.key }) },
+                currentGroup = selectedGroupId?.let { id -> groupRows.firstOrNull { it.id == id }?.let { id to it.name } },
+                naming = naming,
+                newName = newName,
+            )
+        },
+        notice = notice,
     )
 
     fun playRow(index: Int) {
@@ -189,8 +260,76 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
             },
             focusShow = { index, p -> focusedRow = index; focusedProgramme = p },
             clickShow = { index, p ->
-                // A show that's on now (or the logo) plays; a later show just stays selected for now.
-                if (p == null || (p.start <= now && p.stop > now)) playRow(index)
+                val channel = channels.getOrNull(index)
+                when {
+                    // The logo, or a show that's on now, plays live.
+                    p == null || (p.start <= now && p.stop > now) -> playRow(index)
+                    channel == null -> Unit
+                    // A show that already aired plays from the start, if the channel keeps an archive.
+                    p.stop <= now -> scope.launch {
+                        val url = repo.catchupUrl(sourceId, channel, p, System.currentTimeMillis())
+                        if (url == null) {
+                            notice = if (channel.archiveDays > 0) "That show is older than ${channel.name} keeps" else "${channel.name} doesn't keep past shows"
+                        } else {
+                            val aired = java.text.SimpleDateFormat("EEE d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(p.start))
+                            onReplay(
+                                io.github.zell71.shieldiptv.ui.media.PlayRequest(
+                                    sourceId = sourceId, kind = "catchup", id = "${channel.key}@${p.start}", extension = "ts",
+                                    title = p.title, posterUrl = channel.logoUrl, catchupUrl = url, subtitle = "${channel.name} · aired $aired",
+                                )
+                            )
+                        }
+                    }
+                    // A later show: set or clear a reminder.
+                    else -> scope.launch {
+                        val set = repo.toggleReminder(sourceId, channel, p)
+                        val reminder = io.github.zell71.shieldiptv.data.db.ReminderEntity(sourceId, channel.key, p.start, p.stop, channel.name, p.title)
+                        if (set) container.reminderScheduler.schedule(reminder) else container.reminderScheduler.cancel(reminder)
+                        notice = if (set) "I'll remind you before ${p.title} starts" else "Reminder removed"
+                    }
+                }
+            },
+            shiftWindow = { delta -> step = (step + delta).coerceIn(EARLIEST_STEP, LATEST_STEP) },
+            backToNow = { step = 0 },
+            openMenu = { index -> menuIndex = index; naming = false; newName = "" },
+            closeMenu = { menuIndex = null; naming = false },
+            menuFavourite = {
+                menuIndex?.let { channels.getOrNull(it) }?.let { channel ->
+                    val was = channel.key in favouriteKeys
+                    scope.launch { repo.toggleFavourite(sourceId, channel, was) }
+                    notice = if (was) "Removed from Favourites" else "Added to Favourites"
+                }
+                menuIndex = null
+            },
+            menuGroup = { groupId ->
+                menuIndex?.let { channels.getOrNull(it) }?.let { channel ->
+                    val inGroup = memberRows.any { it.groupId == groupId && it.channelKey == channel.key }
+                    scope.launch { repo.setInGroup(sourceId, groupId, channel, !inGroup) }
+                    val name = groupRows.firstOrNull { it.id == groupId }?.name ?: "the group"
+                    notice = if (inGroup) "Removed from $name" else "Added to $name"
+                }
+                menuIndex = null
+            },
+            menuStartNewGroup = { naming = true; newName = "" },
+            menuNewName = { newName = it },
+            menuSaveNewGroup = {
+                val channel = menuIndex?.let { channels.getOrNull(it) }
+                val name = newName.trim()
+                if (name.isNotEmpty()) {
+                    scope.launch {
+                        val id = repo.createGroup(sourceId, name, channel)
+                        chosenKey = "$GROUP_PREFIX$id"
+                    }
+                    notice = "Made the $name group"
+                }
+                menuIndex = null; naming = false
+            },
+            menuDeleteGroup = { groupId ->
+                val name = groupRows.firstOrNull { it.id == groupId }?.name ?: "group"
+                scope.launch { repo.deleteGroup(groupId) }
+                chosenKey = FAVOURITES_KEY
+                notice = "Deleted the $name group"
+                menuIndex = null
             },
             toggleFavourite = { index ->
                 channels.getOrNull(index)?.let { channel ->

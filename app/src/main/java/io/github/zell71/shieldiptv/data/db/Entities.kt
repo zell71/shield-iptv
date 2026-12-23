@@ -25,6 +25,8 @@ data class SourceEntity(
     val movieCount: Int = 0,
     val seriesCount: Int = 0,
     val mediaError: String? = null,
+    /** Xtream only: the provider's time zone, for catch-up start times. */
+    val serverTimeZone: String? = null,
 ) {
     companion object {
         const val TYPE_XTREAM = "xtream"
@@ -66,6 +68,11 @@ data class ChannelEntity(
     val directUrl: String?,
     /** The guide channel this channel was matched to, by guide id or by name. */
     val guideId: String? = null,
+    /** Days of past shows the provider keeps (catch-up), 0 for none. */
+    val archiveDays: Int = 0,
+    /** M3U only: how to build a catch-up address (catchup and catchup-source tags). */
+    val catchupMode: String? = null,
+    val catchupSource: String? = null,
 )
 
 @Entity(tableName = "category_prefs", primaryKeys = ["sourceId", "mergedKey"])
@@ -112,4 +119,33 @@ data class GuideChannelEntity(
     val sourceId: Long,
     val id: String,
     val displayNames: String,
+)
+
+/** A reminder for a show that hasn't started yet. Kept by channel and start time. */
+@Entity(tableName = "reminders", primaryKeys = ["sourceId", "channelKey", "start"])
+data class ReminderEntity(
+    val sourceId: Long,
+    val channelKey: String,
+    val start: Long,
+    val stop: Long,
+    val channelName: String,
+    val title: String,
+)
+
+/** A channel group you made yourself, shown as a tab in the guide. */
+@Entity(tableName = "custom_groups", indices = [Index("sourceId")])
+data class CustomGroupEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sourceId: Long,
+    val name: String,
+    val createdAt: Long,
+)
+
+/** A channel in one of your groups, by its tidied name so every version of it counts. */
+@Entity(tableName = "custom_group_channels", primaryKeys = ["groupId", "channelKey"], indices = [Index("sourceId")])
+data class CustomGroupChannelEntity(
+    val groupId: Long,
+    val sourceId: Long,
+    val channelKey: String,
+    val addedAt: Long,
 )

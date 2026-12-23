@@ -44,6 +44,18 @@ object XtreamUrls {
 
     fun episode(login: XtreamLogin, episodeId: String, extension: String): String = play(login, "series", episodeId, extension)
 
+    /** A past show on a catch-up channel. The start time is in the provider's time zone. */
+    fun timeshift(login: XtreamLogin, minutes: Int, start: String, streamId: String): String =
+        base(login.serverUrl).newBuilder()
+            .addPathSegment("timeshift")
+            .addPathSegment(login.username)
+            .addPathSegment(login.password)
+            .addPathSegment(minutes.toString())
+            .addPathSegment(start)
+            .addPathSegment("$streamId.ts")
+            .build()
+            .toString()
+
     /** Play addresses carry the login in their path, so they are never logged or shown. */
     private fun play(login: XtreamLogin, kind: String, id: String, extension: String): String =
         base(login.serverUrl).newBuilder()

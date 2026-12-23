@@ -44,7 +44,12 @@ data class PlayRequest(
     val episode: Int? = null,
     /** The episodes after this one, so the player can go on to the next. */
     val next: List<PlayRequest> = emptyList(),
-)
+    /** Catch-up: a show that already aired, played from this address (it holds the login, so it's never shown). */
+    val catchupUrl: String? = null,
+    val subtitle: String? = null,
+) {
+    val isCatchup get() = catchupUrl != null
+}
 
 fun ProgressEntity.toProgress() = WatchProgress(positionMs, durationMs, updatedAt)
 
