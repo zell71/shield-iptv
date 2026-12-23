@@ -57,4 +57,4 @@ The app runs on Fire TV devices with Fire OS 7 or 8 (Android 9 or 11). It doesn'
 3. Get the APK from the repository's Releases page (test builds are pre-releases named test-...). The repository is private, so either sign in to GitHub in Downloader's browser and open the release, or download the APK on your phone and send it to the Fire TV Stick with an app such as Send Files to TV.
 4. Open the APK and press Install. The app appears under Your Apps as Shield IPTV.
 
-To make a new test build, push a tag that starts with `test-`. The build attaches the debug APK to a pre-release for that tag.
+To make a new test build, create a pre-release whose tag starts with `test-` on the Releases page (or push such a tag). The build attaches the debug APK to it.
