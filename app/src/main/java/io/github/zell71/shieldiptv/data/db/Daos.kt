@@ -1,6 +1,7 @@
 package io.github.zell71.shieldiptv.data.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -29,8 +30,25 @@ interface SourceDao {
     suspend fun delete(id: Long)
 }
 
+/** A channel row with the raw name of the category it came from. */
+data class ChannelWithCategory(
+    @Embedded val channel: ChannelEntity,
+    val categoryName: String?,
+)
+
 @Dao
 abstract class ChannelDao {
+    /** Every version of a channel in a source, across all categories, matched on its tidied name. */
+    @Query(
+        """
+        SELECT ch.*, c.rawName AS categoryName FROM channels ch
+        LEFT JOIN categories c ON c.sourceId = ch.sourceId AND c.categoryId = ch.categoryId
+        WHERE ch.sourceId = :sourceId AND ch.baseName = :baseName COLLATE NOCASE
+        ORDER BY c.sortOrder, ch.sortOrder
+        """
+    )
+    abstract suspend fun versionsOf(sourceId: Long, baseName: String): List<ChannelWithCategory>
+
     @Query("SELECT * FROM categories WHERE sourceId = :sourceId ORDER BY sortOrder")
     abstract fun observeCategories(sourceId: Long): Flow<List<CategoryEntity>>
 

@@ -15,6 +15,8 @@ import io.github.zell71.shieldiptv.data.secure.SourceSecrets
 import io.github.zell71.shieldiptv.domain.CategoryInfo
 import io.github.zell71.shieldiptv.domain.ChannelInfo
 import io.github.zell71.shieldiptv.domain.ChannelVariant
+import io.github.zell71.shieldiptv.domain.ChannelVersion
+import io.github.zell71.shieldiptv.domain.MergedChannel
 import io.github.zell71.shieldiptv.domain.NameParser
 import java.io.IOException
 import java.util.UUID
@@ -40,6 +42,28 @@ class SourceRepository(
     fun categories(sourceId: Long) = db.channels().observeCategories(sourceId)
     fun channels(sourceId: Long, categoryIds: List<String>) = db.channels().observeChannels(sourceId, categoryIds)
     fun categoryPrefs(sourceId: Long) = db.channels().observePrefs(sourceId)
+
+    /**
+     * All versions of a channel in this source, from every category, for the player's version list.
+     * Only versions with the same country code are kept, so a UK channel doesn't pick up a US one.
+     */
+    suspend fun versionsOf(sourceId: Long, channel: MergedChannel, countryCode: String): List<ChannelVersion> {
+        val rows = db.channels().versionsOf(sourceId, channel.name)
+            .filter { NameParser.parse(it.channel.name).countryCode == countryCode }
+        return rows.mapIndexed { index, row ->
+            val qualities = row.channel.qualities.split(',').filter { it.isNotBlank() }
+            ChannelVersion(
+                variant = ChannelVariant(
+                    streamId = row.channel.streamId,
+                    label = qualities.joinToString(" ").ifEmpty { "Version ${index + 1}" },
+                    qualities = qualities,
+                    directUrl = row.channel.directUrl,
+                ),
+                channelName = row.channel.name,
+                categoryName = row.categoryName,
+            )
+        }
+    }
 
     suspend fun setHidden(sourceId: Long, mergedKey: String, hidden: Boolean) =
         db.channels().upsertPref(CategoryPrefEntity(sourceId, mergedKey, hidden))

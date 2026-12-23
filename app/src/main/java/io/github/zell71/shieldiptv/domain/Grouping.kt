@@ -88,10 +88,18 @@ data class ChannelVariant(
     val directUrl: String?,
 )
 
+/** One version of a channel as the player's version list shows it. */
+data class ChannelVersion(
+    val variant: ChannelVariant,
+    val channelName: String,
+    val categoryName: String?,
+)
+
 /** Channels that differ only by quality, shown as one with a quality picker. */
 data class MergedChannel(
     val key: String,
     val name: String,
+    val countryCode: String,
     val logoUrl: String?,
     val epgChannelId: String?,
     val variants: List<ChannelVariant>,
@@ -109,12 +117,13 @@ object ChannelMerging {
                 MergedChannel(
                     key = key,
                     name = first.baseName,
+                    countryCode = NameParser.parse(first.name).countryCode,
                     logoUrl = items.firstNotNullOfOrNull { it.logoUrl },
                     epgChannelId = items.firstNotNullOfOrNull { it.epgChannelId },
-                    variants = items.map {
+                    variants = items.mapIndexed { index, it ->
                         ChannelVariant(
                             streamId = it.streamId,
-                            label = it.qualities.joinToString(" ").ifEmpty { "Standard" },
+                            label = it.qualities.joinToString(" ").ifEmpty { "Version ${index + 1}" },
                             qualities = it.qualities,
                             directUrl = it.directUrl,
                         )
