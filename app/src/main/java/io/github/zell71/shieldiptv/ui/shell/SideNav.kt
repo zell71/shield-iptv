@@ -73,11 +73,16 @@ data class NavUi(
     val optionsFor: Destination? = null,
     val reordering: Destination? = null,
     val moreOpen: Boolean = false,
+    val playlistsOpen: Boolean = false,
 )
+
+/** A playlist in the switcher at the top of the menu. */
+data class PlaylistChoice(val id: Long, val name: String, val kind: String)
 
 class NavActions(
     val select: (Destination) -> Unit = {},
     val setLayout: (NavLayout) -> Unit = {},
+    val choosePlaylist: (Long) -> Unit = {},
 )
 
 /**
@@ -92,15 +97,17 @@ fun SideNav(
     actions: NavActions,
     clockOverride: Long? = null,
     forcedUi: NavUi? = null,
+    playlists: List<PlaylistChoice> = emptyList(),
+    activePlaylist: Long? = null,
     content: @Composable () -> Unit,
 ) {
     var ui by remember { mutableStateOf(NavUi()) }
     // Where focus goes back to when a dialog closes, since the dialog took it away from the menu.
     var returnTo by remember { mutableStateOf<Destination?>(null) }
     val rowFocus = remember { Destination.entries.associateWith { FocusRequester() } }
-    LaunchedEffect(returnTo, ui.optionsFor, ui.moreOpen) {
+    LaunchedEffect(returnTo, ui.optionsFor, ui.moreOpen, ui.playlistsOpen) {
         val target = returnTo
-        if (target != null && ui.optionsFor == null && !ui.moreOpen) {
+        if (target != null && ui.optionsFor == null && !ui.moreOpen && !ui.playlistsOpen) {
             delay(50)
             runCatching { rowFocus.getValue(target).requestFocus() }
             returnTo = null
@@ -138,7 +145,7 @@ fun SideNav(
                 .padding(horizontal = 10.dp, vertical = 18.dp)
                 .onFocusChanged { state ->
                     if (forcedUi == null && state.hasFocus != ui.expanded) {
-                        val dialogOpen = ui.optionsFor != null || ui.moreOpen || returnTo != null
+                        val dialogOpen = ui.optionsFor != null || ui.moreOpen || ui.playlistsOpen || returnTo != null
                         ui = when {
                             state.hasFocus -> ui.copy(expanded = true)
                             dialogOpen -> ui
@@ -148,13 +155,30 @@ fun SideNav(
                 },
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (shown.expanded) {
-                    Text("Shield IPTV", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), style = MaterialTheme.typography.titleSmall)
-                } else {
-                    Text("S", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+            // Top left, like UHF: the playlist being shown. Press it to switch to another.
+            val active = playlists.firstOrNull { it.id == activePlaylist } ?: playlists.firstOrNull()
+            val title = active?.name ?: "Shield IPTV"
+            Surface(
+                onClick = { if (playlists.size > 1) ui = ui.copy(playlistsOpen = true) },
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Color.Transparent,
+                    focusedContainerColor = Color.White,
+                    focusedContentColor = Color.Black,
+                ),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+            ) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (shown.expanded) {
+                        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false))
+                        if (playlists.size > 1) Text("  ▾", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.weight(1f))
+                        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), style = MaterialTheme.typography.titleSmall)
+                    } else {
+                        Text(title.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -210,6 +234,20 @@ fun SideNav(
                 },
                 onDismiss = { closeDialogs({ it.copy(optionsFor = null, handleFor = null) }, destination) },
                 note = if (destination.name in LockedDestinations) "${destination.label} always stays in the menu." else null,
+            )
+        }
+
+        if (shown.playlistsOpen) {
+            OptionsDialog(
+                title = "Playlists",
+                choices = playlists.map { (if (it.id == active?.id) "✓  " else "") + it.name },
+                onChoose = { label ->
+                    val picked = playlists.firstOrNull { label.removePrefix("✓  ") == it.name }
+                    if (picked != null) actions.choosePlaylist(picked.id)
+                    closeDialogs({ it.copy(playlistsOpen = false) }, selected)
+                },
+                onDismiss = { closeDialogs({ it.copy(playlistsOpen = false) }, selected) },
+                note = "Home, Live TV, Movies and Series show the playlist you pick. Add or remove playlists in Settings.",
             )
         }
 

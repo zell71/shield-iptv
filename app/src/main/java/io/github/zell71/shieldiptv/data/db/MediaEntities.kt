@@ -3,7 +3,10 @@ package io.github.zell71.shieldiptv.data.db
 import androidx.room.Entity
 import androidx.room.Index
 
-/** A movie or series category. kind is "movie" or "series". */
+/**
+ * A movie or series category. kind is "movie" or "series". countryCode holds the group it's shown under:
+ * a language code like EN, or a service like Netflix. baseName is the tidy name, tags the quality words.
+ */
 @Entity(tableName = "media_categories", primaryKeys = ["sourceId", "kind", "categoryId"])
 data class MediaCategoryEntity(
     val sourceId: Long,
@@ -13,6 +16,7 @@ data class MediaCategoryEntity(
     val countryCode: String,
     val baseName: String,
     val sortOrder: Int,
+    val tags: String = "",
 )
 
 @Entity(

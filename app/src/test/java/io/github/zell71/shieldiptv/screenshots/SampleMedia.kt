@@ -11,6 +11,7 @@ import io.github.zell71.shieldiptv.data.remote.SeriesDetails
 import io.github.zell71.shieldiptv.domain.WatchProgress
 import io.github.zell71.shieldiptv.ui.media.MediaBrowseState
 import io.github.zell71.shieldiptv.ui.media.MediaRow
+import io.github.zell71.shieldiptv.ui.shell.PlaylistChoice
 import io.github.zell71.shieldiptv.ui.media.card
 
 /** Made-up movies and shows for the screenshots. No real titles or artwork. */
@@ -37,24 +38,27 @@ object SampleMedia {
 
     val movieBrowse = MediaBrowseState(
         heading = "Movies",
-        countries = listOf("UK", "EN", "US", "IE"),
-        country = "UK",
+        countries = listOf("EN", "AR", "FR", "Other"),
+        country = "EN",
         rows = listOf(
             MediaRow("Continue watching", movies("cw", 3).take(3).mapIndexed { i, m -> m.card(WatchProgress(listOf(2_000_000L, 4_100_000L, 900_000L)[i], 6_000_000, 0)) }),
             MediaRow("Recently added", movies("ra", 0).map { it.card() }),
-            MediaRow("Drama", movies("dr", 5).map { it.card() }),
+            MediaRow("New Release", movies("nr", 5).map { it.card() }, "nr"),
         ),
     )
 
     val seriesBrowse = MediaBrowseState(
         heading = "Series",
-        countries = listOf("UK", "EN", "US"),
-        country = "UK",
+        countries = listOf("Netflix", "Disney+", "Discovery+", "EN", "Other"),
+        country = "Netflix",
         rows = listOf(
             MediaRow("Recently updated", series("ru", 0).map { it.card() }),
-            MediaRow("Crime", series("cr", 3).map { it.card() }),
+            MediaRow("Netflix Series · Dolby Audio · 4K", (series("nf", 3) + series("nf2", 1)).map { it.card() }, "nf"),
+            MediaRow("Netflix Docu-Series", series("nd", 5).map { it.card() }),
         ),
     )
+
+    val playlists = listOf(PlaylistChoice(1, "Pulse", "xtream"), PlaylistChoice(2, "Sydney free-to-air (test)", "m3u"))
 
     val movie = movies("dr", 0).first()
     val movieDetails = MovieDetails(

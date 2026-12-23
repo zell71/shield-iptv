@@ -24,6 +24,8 @@ import io.github.zell71.shieldiptv.data.db.KIND_SERIES
 import io.github.zell71.shieldiptv.ui.home.HomeScreen
 import io.github.zell71.shieldiptv.ui.media.MediaBrowseScreen
 import io.github.zell71.shieldiptv.ui.media.MediaDetailScreen
+import io.github.zell71.shieldiptv.ui.media.MediaGridRef
+import io.github.zell71.shieldiptv.ui.media.MediaGridScreen
 import io.github.zell71.shieldiptv.ui.media.MediaRef
 import io.github.zell71.shieldiptv.ui.media.PlayRequest
 import io.github.zell71.shieldiptv.ui.media.VodPlayerScreen
@@ -37,6 +39,7 @@ fun AppShell() {
     var selected by rememberSaveable { mutableStateOf(Destination.Home) }
     var fullScreen by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<MediaRef?>(null) }
+    var grid by remember { mutableStateOf<MediaGridRef?>(null) }
     var vod by remember { mutableStateOf<PlayRequest?>(null) }
 
     vod?.let { request ->
@@ -50,16 +53,30 @@ fun AppShell() {
 
     val prefs = LocalAppContainer.current.uiPrefs
     val ui by prefs.state.collectAsState()
-    AppFrame(selected, ui.nav, NavActions(select = { selected = it; detail = null }, setLayout = prefs::setNav)) {
+    val sources by LocalAppContainer.current.repository.sources.collectAsState(initial = emptyList())
+    val playlists = sources.map { PlaylistChoice(it.id, it.name, it.type) }
+    AppFrame(
+        selected, ui.nav,
+        NavActions(select = { selected = it; detail = null; grid = null }, setLayout = prefs::setNav,
+            choosePlaylist = { prefs.setActiveSource(it); detail = null; grid = null }),
+        playlists = playlists,
+        activePlaylist = ui.activeSourceId,
+    ) {
         val open = detail
         if (open != null) {
             BackHandler { detail = null }
             MediaDetailScreen(open, onPlay = { vod = it })
             return@AppFrame
         }
+        val all = grid
+        if (all != null) {
+            BackHandler { grid = null }
+            MediaGridScreen(all, onOpen = { detail = it })
+            return@AppFrame
+        }
         when (selected) {
-            Destination.Movies -> MediaBrowseScreen(KIND_MOVIE, onOpen = { detail = it }, onPlay = { vod = it })
-            Destination.Series -> MediaBrowseScreen(KIND_SERIES, onOpen = { detail = it }, onPlay = { vod = it })
+            Destination.Movies -> MediaBrowseScreen(KIND_MOVIE, onOpen = { detail = it }, onPlay = { vod = it }, onSeeAll = { grid = it })
+            Destination.Series -> MediaBrowseScreen(KIND_SERIES, onOpen = { detail = it }, onPlay = { vod = it }, onSeeAll = { grid = it })
             Destination.Home -> HomeScreen(onFullScreen = { fullScreen = true })
             Destination.LiveTv -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = false)
             Destination.Favourites -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = true)
@@ -77,10 +94,12 @@ fun AppFrame(
     actions: NavActions = NavActions(),
     clockOverride: Long? = null,
     navUi: NavUi? = null,
+    playlists: List<PlaylistChoice> = emptyList(),
+    activePlaylist: Long? = null,
     content: @Composable () -> Unit,
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
-        SideNav(selected, layout, actions, clockOverride, navUi, content)
+        SideNav(selected, layout, actions, clockOverride, navUi, playlists, activePlaylist, content)
     }
 }
 

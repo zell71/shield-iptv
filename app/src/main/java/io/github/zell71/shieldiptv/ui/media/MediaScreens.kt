@@ -21,7 +21,11 @@ import io.github.zell71.shieldiptv.data.db.SourceEntity
 import io.github.zell71.shieldiptv.data.media.Artwork
 import io.github.zell71.shieldiptv.data.remote.MovieDetails
 import io.github.zell71.shieldiptv.data.remote.SeriesDetails
+import io.github.zell71.shieldiptv.domain.MediaNames
 import io.github.zell71.shieldiptv.domain.WatchProgress
+
+/** A category's full list, from See all. */
+data class MediaGridRef(val sourceId: Long, val kind: String, val categoryId: String, val title: String)
 
 /** Which movie or series to show. */
 data class MediaRef(val sourceId: Long, val kind: String, val id: String)
@@ -64,24 +68,24 @@ fun ProgressEntity.card(): MediaCard {
     return MediaCard("p:$kind:$itemId", title, sub, posterUrl, progress.fraction)
 }
 
-@Composable
-private fun xtreamSource(): SourceEntity? {
-    val repo = LocalAppContainer.current.repository
-    val sources by repo.sources.collectAsState(initial = null)
-    return sources?.firstOrNull { it.type == SourceEntity.TYPE_XTREAM }
-}
 
 /** The Movies or Series screen, loaded from what's saved on the Shield. */
 @Composable
-fun MediaBrowseScreen(kind: String, onOpen: (MediaRef) -> Unit, onPlay: (PlayRequest) -> Unit) {
+fun MediaBrowseScreen(
+    kind: String,
+    onOpen: (MediaRef) -> Unit,
+    onPlay: (PlayRequest) -> Unit,
+    onSeeAll: (MediaGridRef) -> Unit = {},
+) {
     val container = LocalAppContainer.current
     val media = container.media
     val ui by container.uiPrefs.state.collectAsState()
-    val source = xtreamSource()
+    val source = io.github.zell71.shieldiptv.ui.common.activeSource()
     val heading = if (kind == KIND_MOVIE) "Movies" else "Series"
-    if (source == null) {
-        MediaBrowseContent(MediaBrowseState(heading, emptyList(), null, emptyList(),
-            "Movies and series come from an Xtream login. Add one from Add playlist."), {}, {})
+    if (source == null || source.type != SourceEntity.TYPE_XTREAM) {
+        val why = if (source == null) "Add a playlist from the menu to get started."
+        else "${source.name} is an M3U playlist, which has no ${heading.lowercase()}. Movies and series come from Xtream logins; switch playlist top left."
+        MediaBrowseContent(MediaBrowseState(heading, emptyList(), null, emptyList(), why), {}, {})
         return
     }
     val sourceId = source.id
@@ -95,9 +99,9 @@ fun MediaBrowseScreen(kind: String, onOpen: (MediaRef) -> Unit, onPlay: (PlayReq
     val rows by produceState<List<MediaRow>?>(null, sourceId, kind, country, categories) {
         val inCountry = categories.filter { it.countryCode.ifBlank { "Other" } == country }
         value = if (kind == KIND_MOVIE) {
-            media.movieRows(sourceId, listOfNotNull(country), inCountry).map { r -> MediaRow(r.title, r.items.map { it.card() }) }
+            media.movieRows(sourceId, listOfNotNull(country), inCountry).map { r -> MediaRow(r.title, r.items.map { it.card() }, r.categoryId) }
         } else {
-            media.seriesRows(sourceId, listOfNotNull(country), inCountry).map { r -> MediaRow(r.title, r.items.map { it.card() }) }
+            media.seriesRows(sourceId, listOfNotNull(country), inCountry).map { r -> MediaRow(r.title, r.items.map { it.card() }, r.categoryId) }
         }
     }
     // Continue watching: one card per movie, or per series for the latest episode you were in.
@@ -117,6 +121,7 @@ fun MediaBrowseScreen(kind: String, onOpen: (MediaRef) -> Unit, onPlay: (PlayReq
     MediaBrowseContent(
         MediaBrowseState(heading, countries, country, allRows, message),
         onCountry = { chosen = it },
+        onSeeAll = { row -> row.categoryId?.let { onSeeAll(MediaGridRef(sourceId, kind, it, row.title)) } },
         onOpen = { card ->
             val (prefix, id) = card.key.split(':', limit = 2).let { it[0] to it[1] }
             when (prefix) {
@@ -143,7 +148,7 @@ fun MediaDetailScreen(ref: MediaRef, onPlay: (PlayRequest) -> Unit) {
         val m = movie ?: return
         val art by produceState<Artwork?>(null, ref, details) {
             if (details != null && (details?.posterUrl ?: m.posterUrl) != null && details?.backdropUrl != null) return@produceState
-            value = media.artwork(false, m.title, m.year, details?.tmdbId ?: m.tmdbId)
+            value = media.artwork(false, MediaNames.parse(m.name).searchTitle, m.year, details?.tmdbId ?: m.tmdbId)
         }
         val state = movieDetailState(m, details, art, progress?.toProgress(), loading = details == null, hasTmdbKey = media.tmdbKey != null)
         val play = { start: Long -> onPlay(PlayRequest(ref.sourceId, KIND_MOVIE, m.streamId, m.extension, m.title, state.posterUrl, start)) }
@@ -155,7 +160,7 @@ fun MediaDetailScreen(ref: MediaRef, onPlay: (PlayRequest) -> Unit) {
         val s = series ?: return
         val art by produceState<Artwork?>(null, ref) {
             if (s.posterUrl != null && s.backdropUrl != null) return@produceState
-            value = media.artwork(true, s.title, s.year, s.tmdbId)
+            value = media.artwork(true, MediaNames.parse(s.name).searchTitle, s.year, s.tmdbId)
         }
         val latest = progress.maxByOrNull { it.updatedAt }
         var season by remember(ref) { mutableStateOf<Int?>(null) }
@@ -246,4 +251,18 @@ fun seriesDetailState(
         loading = d == null,
         credit = TMDB_CREDIT.takeIf { hasTmdbKey && art != null },
     )
+}
+
+/** Everything in one category, as a grid. */
+@Composable
+fun MediaGridScreen(ref: MediaGridRef, onOpen: (MediaRef) -> Unit) {
+    val media = LocalAppContainer.current.media
+    val cards by produceState<List<MediaCard>?>(null, ref) {
+        value = if (ref.kind == KIND_MOVIE) media.allMoviesIn(ref.sourceId, ref.categoryId).map { it.card() }
+        else media.allSeriesIn(ref.sourceId, ref.categoryId).map { it.card() }
+    }
+    MediaGridContent(ref.title, cards) { card ->
+        val id = card.key.substringAfter(':')
+        onOpen(MediaRef(ref.sourceId, if (ref.kind == KIND_MOVIE) KIND_MOVIE else KIND_SERIES, id))
+    }
 }

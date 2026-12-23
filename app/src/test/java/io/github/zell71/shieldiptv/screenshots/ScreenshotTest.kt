@@ -24,6 +24,8 @@ import io.github.zell71.shieldiptv.ui.player.FakeVideo
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlay
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlayState
 import io.github.zell71.shieldiptv.ui.media.MediaBrowseContent
+import io.github.zell71.shieldiptv.ui.media.MediaGridContent
+import io.github.zell71.shieldiptv.ui.media.card
 import io.github.zell71.shieldiptv.ui.media.MediaDetailActions
 import io.github.zell71.shieldiptv.ui.media.MediaDetailContent
 import io.github.zell71.shieldiptv.ui.media.VodOverlay
@@ -91,7 +93,7 @@ class ScreenshotTest {
 
     @Test fun home() = shot("1-home") {
         val c = SampleData.channels
-        AppFrame(Destination.Home, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.Home, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             HomeContent(
                 buildHomeState(
                     hasSource = true,
@@ -107,7 +109,7 @@ class ScreenshotTest {
     }
 
     @Test fun guideWithPreview() = shot("2-guide") {
-        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             LiveTvContent(
                 state = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true),
                 actions = LiveTvActions(),
@@ -118,7 +120,7 @@ class ScreenshotTest {
 
     @Test fun countryPicker() = shot("3-category-groups") {
         val uk = SampleData.groups.first()
-        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             LiveTvContent(
                 state = guideState(uk.categories.first().key, "UK", pickerOpen = true, favourites = false, playing = false),
                 actions = LiveTvActions(),
@@ -188,11 +190,12 @@ class ScreenshotTest {
         when {
             ui.optionsFor != null -> "7-menu-options"
             ui.reordering != null -> "8-menu-reorder"
+            ui.playlistsOpen -> "15-playlist-switcher"
             else -> "6-menu-open"
         }
     ) {
         val c = SampleData.channels
-        AppFrame(Destination.Home, layout = layout, clockOverride = SampleData.NOW, navUi = ui) {
+        AppFrame(Destination.Home, layout = layout, clockOverride = SampleData.NOW, navUi = ui, playlists = SampleMedia.playlists, activePlaylist = 1) {
             HomeContent(
                 buildHomeState(true, listOf(c[0], c[4], c[8], c[10]), listOf(c[2]), listOf(c[0]), programmes, SampleData.NOW),
                 onWatch = {},
@@ -210,19 +213,19 @@ class ScreenshotTest {
     )
 
     @Test fun movies() = shot("9-movies") {
-        AppFrame(Destination.Movies, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             MediaBrowseContent(SampleMedia.movieBrowse, onCountry = {}, onOpen = {})
         }
     }
 
     @Test fun series() = shot("10-series") {
-        AppFrame(Destination.Series, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.Series, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             MediaBrowseContent(SampleMedia.seriesBrowse, onCountry = {}, onOpen = {})
         }
     }
 
     @Test fun movieDetail() = shot("11-movie-detail") {
-        AppFrame(Destination.Movies, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             MediaDetailContent(
                 movieDetailState(SampleMedia.movie, SampleMedia.movieDetails, null, WatchProgress(2_530_000, 6_420_000, 0), false, false),
                 MediaDetailActions(),
@@ -231,7 +234,7 @@ class ScreenshotTest {
     }
 
     @Test fun seriesDetail() = shot("12-series-detail") {
-        AppFrame(Destination.Series, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.Series, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             MediaDetailContent(
                 seriesDetailState(SampleMedia.show, SampleMedia.showDetails, null, SampleMedia.showProgress, 1, false),
                 MediaDetailActions(),
@@ -246,4 +249,12 @@ class ScreenshotTest {
                 nextLabel = "Up next: S2 E3"))
         }
     }
+
+    @Test fun seeAll() = shot("14-see-all") {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            MediaGridContent("New Release", (SampleMedia.movies("a", 0) + SampleMedia.movies("b", 4)).map { it.card() }) {}
+        }
+    }
+
+    @Test fun playlistSwitcher() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, playlistsOpen = true))
 }

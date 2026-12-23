@@ -26,8 +26,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A row on the Movies or Series screen. */
-data class MediaRowData<T>(val title: String, val items: List<T>)
+/** A row on the Movies or Series screen. categoryId is set for a category's row, for See all. */
+data class MediaRowData<T>(val title: String, val items: List<T>, val categoryId: String? = null)
+
+/** "Netflix Series" with tags 4K and Dolby Audio reads "Netflix Series · 4K · Dolby Audio". */
+fun MediaCategoryEntity.label(): String = (listOf(baseName) + tags.split(',').filter { it.isNotBlank() }).joinToString(" · ")
 
 /** Movies and series from Xtream sources, where you stopped in each, and their pictures. */
 class MediaRepository(
@@ -61,7 +64,7 @@ class MediaRepository(
             if (recent.isNotEmpty()) add(MediaRowData("Recently added", recent))
             categories.forEach { c ->
                 val items = db.media().moviesIn(sourceId, c.categoryId, perRow)
-                if (items.isNotEmpty()) add(MediaRowData(c.baseName, items))
+                if (items.isNotEmpty()) add(MediaRowData(c.label(), items, c.categoryId))
             }
         }
 
@@ -71,9 +74,12 @@ class MediaRepository(
             if (recent.isNotEmpty()) add(MediaRowData("Recently updated", recent))
             categories.forEach { c ->
                 val items = db.media().seriesIn(sourceId, c.categoryId, perRow)
-                if (items.isNotEmpty()) add(MediaRowData(c.baseName, items))
+                if (items.isNotEmpty()) add(MediaRowData(c.label(), items, c.categoryId))
             }
         }
+
+    suspend fun allMoviesIn(sourceId: Long, categoryId: String) = db.media().moviesIn(sourceId, categoryId, 3000)
+    suspend fun allSeriesIn(sourceId: Long, categoryId: String) = db.media().seriesIn(sourceId, categoryId, 3000)
 
     /** Refreshes movies and series for every Xtream source, unless done in the last few hours. */
     suspend fun refreshAll(force: Boolean) {
@@ -88,19 +94,21 @@ class MediaRepository(
         _refreshing.value = true
         try {
             val login = sources.xtreamLogin(sourceId) ?: throw SourceException("The saved login couldn't be read")
-            val movieCats = xtream.movieCategories(login)
+            val movieCats = categories(sourceId, KIND_MOVIE, xtream.movieCategories(login))
+            val movieGroups = movieCats.associate { it.categoryId to it.countryCode }
             val movies = xtream.movies(login)
-            db.media().replaceMovies(sourceId, categories(sourceId, KIND_MOVIE, movieCats), movies.map { m ->
+            db.media().replaceMovies(sourceId, movieCats, movies.map { m ->
                 val name = MediaNames.parse(m.name)
-                MovieEntity(sourceId, m.streamId, m.name, name.title, name.year, countryOf(name.countryCode, m.categoryId, movieCats),
+                MovieEntity(sourceId, m.streamId, m.name, name.title, name.year, groupOf(name.countryCode, m.categoryId, movieGroups),
                     m.categoryId, m.posterUrl, m.rating, m.addedAt, m.extension, m.tmdbId)
             })
-            val seriesCats = xtream.seriesCategories(login)
+            val seriesCats = categories(sourceId, KIND_SERIES, xtream.seriesCategories(login))
+            val seriesGroups = seriesCats.associate { it.categoryId to it.countryCode }
             val series = xtream.series(login)
-            db.media().replaceSeries(sourceId, categories(sourceId, KIND_SERIES, seriesCats), series.map { s ->
+            db.media().replaceSeries(sourceId, seriesCats, series.map { s ->
                 val name = MediaNames.parse(s.name)
                 SeriesEntity(sourceId, s.seriesId, s.name, name.title, name.year ?: s.releaseDate?.take(4)?.toIntOrNull(),
-                    countryOf(name.countryCode, s.categoryId, seriesCats), s.categoryId, s.posterUrl, s.backdropUrl,
+                    groupOf(name.countryCode, s.categoryId, seriesGroups), s.categoryId, s.posterUrl, s.backdropUrl,
                     s.plot, s.genre, s.rating, s.updatedAt, s.tmdbId)
             })
             val fresh = db.sources().get(sourceId) ?: source
@@ -175,13 +183,13 @@ class MediaRepository(
     }
 
     private fun categories(sourceId: Long, kind: String, raw: List<XtreamCategory>) = raw.mapIndexed { i, c ->
-        val parsed = NameParser.parse(c.name)
-        MediaCategoryEntity(sourceId, kind, c.id, c.name, parsed.countryCode, parsed.baseName, i)
+        val parsed = MediaNames.parseCategory(c.name)
+        MediaCategoryEntity(sourceId, kind, c.id, c.name, parsed.group, parsed.name, i, parsed.tags.joinToString(","))
     }
 
-    /** A title's own prefix wins; otherwise it takes its category's country code. */
-    private fun countryOf(fromName: String, categoryId: String, cats: List<XtreamCategory>): String =
-        fromName.ifBlank { cats.firstOrNull { it.id == categoryId }?.let { NameParser.parse(it.name).countryCode } ?: "" }
+    /** A title goes under its category's group (EN, Netflix...), so Recently added matches the tab you're on. */
+    private fun groupOf(fromName: String, categoryId: String, groups: Map<String, String>): String =
+        groups[categoryId] ?: fromName.ifBlank { NameParser.OTHER }
 
     private fun safeMessage(e: Exception): String = when (e) {
         is SourceException -> e.message ?: "Refresh failed"

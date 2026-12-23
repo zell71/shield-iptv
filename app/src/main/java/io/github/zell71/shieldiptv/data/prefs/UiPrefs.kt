@@ -13,6 +13,8 @@ data class UiState(
     val showHidden: Boolean,
     val preferredQualities: List<String>,
     val nav: NavLayout = NavLayout.Default,
+    /** The playlist shown on Home, Live TV, Movies and Series. */
+    val activeSourceId: Long? = null,
 )
 
 /** Small settings remembered between launches: pinned countries, open groups, preferred quality. */
@@ -35,6 +37,8 @@ class UiPrefs(context: Context) {
 
     fun setNav(layout: NavLayout) = update { it.copy(nav = layout) }
 
+    fun setActiveSource(id: Long) = update { it.copy(activeSourceId = id) }
+
     private fun update(change: (UiState) -> UiState) {
         val next = change(_state.value)
         _state.value = next
@@ -45,6 +49,7 @@ class UiPrefs(context: Context) {
             .putString(QUALITIES, next.preferredQualities.joinToString(","))
             .putString(NAV_ORDER, next.nav.order.joinToString(","))
             .putStringSet(NAV_UNPINNED, next.nav.unpinned)
+            .putLong(ACTIVE_SOURCE, next.activeSourceId ?: -1L)
             .apply()
     }
 
@@ -55,6 +60,7 @@ class UiPrefs(context: Context) {
         preferredQualities = prefs.getString(QUALITIES, null)?.split(',')?.filter { it.isNotBlank() }
             ?: ChannelMerging.defaultQualityOrder,
         nav = NavLayout.decode(prefs.getString(NAV_ORDER, null), prefs.getStringSet(NAV_UNPINNED, null)?.toSet()),
+        activeSourceId = prefs.getLong(ACTIVE_SOURCE, -1L).takeIf { it >= 0 },
     )
 
     private companion object {
@@ -64,5 +70,6 @@ class UiPrefs(context: Context) {
         const val QUALITIES = "preferred_qualities"
         const val NAV_ORDER = "nav_order"
         const val NAV_UNPINNED = "nav_unpinned"
+        const val ACTIVE_SOURCE = "active_source"
     }
 }

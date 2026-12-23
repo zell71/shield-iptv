@@ -71,8 +71,7 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
         return
     }
 
-    var chosenSourceId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val source = sources.firstOrNull { it.id == chosenSourceId } ?: sources.first()
+    val source = io.github.zell71.shieldiptv.ui.common.activeSource() ?: sources.first()
     val sourceId = source.id
 
     val categoryRows by remember(sourceId) { repo.categories(sourceId) }.collectAsState(initial = emptyList())
@@ -177,7 +176,7 @@ fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
     LiveTvContent(
         state = state,
         actions = LiveTvActions(
-            chooseSource = { chosenSourceId = it; pickerOpen = false },
+            chooseSource = { container.uiPrefs.setActiveSource(it); pickerOpen = false },
             openCountryPicker = { pickerOpen = true },
             closeCountryPicker = { pickerOpen = false },
             chooseCountry = { chosenCountry = it; chosenKey = null; pickerOpen = false },

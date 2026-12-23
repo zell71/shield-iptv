@@ -27,7 +27,7 @@ fun HomeScreen(onFullScreen: () -> Unit) {
             value = System.currentTimeMillis()
         }
     }
-    val sourceId = sources.firstOrNull()?.id
+    val sourceId = io.github.zell71.shieldiptv.ui.common.activeSource()?.id
     val since = remember { System.currentTimeMillis() - 30L * 24 * 3_600_000 }
 
     val favourites by remember(sourceId) {

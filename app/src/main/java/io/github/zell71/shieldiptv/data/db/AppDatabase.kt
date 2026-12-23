@@ -9,7 +9,7 @@ import androidx.room.RoomDatabase
         ProgrammeEntity::class, FavouriteEntity::class, WatchEventEntity::class, GuideChannelEntity::class,
         MediaCategoryEntity::class, MovieEntity::class, SeriesEntity::class, ProgressEntity::class, ArtworkEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
