@@ -6,7 +6,7 @@ It pairs a Plex-style home screen (Live now banner, Continue watching, favourite
 
 ## Status
 
-Phases 1 to 6 are built: live TV with a guide, movies and series, search, catch-up and reminders. Phase 7 adds optional Google sign-in with encrypted settings sync. The full plan is in [docs/PLAN.md](docs/PLAN.md), and build and install steps are in [docs/SETUP.md](docs/SETUP.md).
+Phases 1 to 6 are built: live TV with a guide, movies and series, search, catch-up and reminders. Phase 7 adds optional Google sign-in with encrypted settings sync, and phase 8 is the security review. The full plan is in [docs/PLAN.md](docs/PLAN.md), and build and install steps are in [docs/SETUP.md](docs/SETUP.md).
 
 ## Planned stack
 
@@ -30,4 +30,4 @@ Phases 1 to 6 are built: live TV with a guide, movies and series, search, catch-
 
 ## Secrets
 
-Provider logins and API keys are entered on the device and stored encrypted with Android Keystore. They never go in this repository. `local.properties` and any `secrets.properties` file are ignored by git. The Google sign-in client details come from `secrets.properties` or GitHub secrets, never from the code.
+Provider logins and API keys are entered on the device and stored encrypted with Android Keystore. They never go in this repository. `local.properties` and any `secrets.properties` file are ignored by git. The Google sign-in client details come from `secrets.properties` or GitHub secrets, never from the code. See [docs/SECURITY.md](docs/SECURITY.md) for the full list of protections.

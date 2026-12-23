@@ -15,8 +15,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 data class StoredProfile(val id: String, val name: String, val savedAt: Long)
 
 /**
- * Where the encrypted profile is kept. Only ever sees scrambled bytes. Google Drive's hidden app folder
- * is the one in use; a small Unraid service could stand in later without changing anything else.
+ * Where the encrypted profile is kept: always in the signed-in person's own cloud storage, never on a
+ * server the app's maker runs. Only ever sees scrambled bytes. Google Drive's hidden app folder is the
+ * one in use; another provider's app folder (such as OneDrive's) could stand in without changing anything else.
  */
 interface ProfileStore {
     /** Saved copies, newest first. */
