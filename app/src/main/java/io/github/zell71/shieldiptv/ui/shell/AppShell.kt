@@ -3,6 +3,7 @@ package io.github.zell71.shieldiptv.ui.shell
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,7 +19,14 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.LocalAppContainer
 import io.github.zell71.shieldiptv.domain.NavLayout
+import io.github.zell71.shieldiptv.data.db.KIND_MOVIE
+import io.github.zell71.shieldiptv.data.db.KIND_SERIES
 import io.github.zell71.shieldiptv.ui.home.HomeScreen
+import io.github.zell71.shieldiptv.ui.media.MediaBrowseScreen
+import io.github.zell71.shieldiptv.ui.media.MediaDetailScreen
+import io.github.zell71.shieldiptv.ui.media.MediaRef
+import io.github.zell71.shieldiptv.ui.media.PlayRequest
+import io.github.zell71.shieldiptv.ui.media.VodPlayerScreen
 import io.github.zell71.shieldiptv.ui.live.LiveTvScreen
 import io.github.zell71.shieldiptv.ui.player.PlayerScreen
 import io.github.zell71.shieldiptv.ui.sources.SourcesScreen
@@ -28,7 +36,13 @@ import io.github.zell71.shieldiptv.ui.sources.SourcesScreen
 fun AppShell() {
     var selected by rememberSaveable { mutableStateOf(Destination.Home) }
     var fullScreen by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<MediaRef?>(null) }
+    var vod by remember { mutableStateOf<PlayRequest?>(null) }
 
+    vod?.let { request ->
+        VodPlayerScreen(request, onBack = { vod = null })
+        return
+    }
     if (fullScreen) {
         PlayerScreen(onBack = { fullScreen = false })
         return
@@ -36,8 +50,16 @@ fun AppShell() {
 
     val prefs = LocalAppContainer.current.uiPrefs
     val ui by prefs.state.collectAsState()
-    AppFrame(selected, ui.nav, NavActions(select = { selected = it }, setLayout = prefs::setNav)) {
+    AppFrame(selected, ui.nav, NavActions(select = { selected = it; detail = null }, setLayout = prefs::setNav)) {
+        val open = detail
+        if (open != null) {
+            BackHandler { detail = null }
+            MediaDetailScreen(open, onPlay = { vod = it })
+            return@AppFrame
+        }
         when (selected) {
+            Destination.Movies -> MediaBrowseScreen(KIND_MOVIE, onOpen = { detail = it }, onPlay = { vod = it })
+            Destination.Series -> MediaBrowseScreen(KIND_SERIES, onOpen = { detail = it }, onPlay = { vod = it })
             Destination.Home -> HomeScreen(onFullScreen = { fullScreen = true })
             Destination.LiveTv -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = false)
             Destination.Favourites -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = true)

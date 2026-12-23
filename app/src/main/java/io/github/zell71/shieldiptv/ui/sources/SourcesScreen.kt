@@ -29,7 +29,7 @@ import io.github.zell71.shieldiptv.data.db.SourceEntity
 import io.github.zell71.shieldiptv.ui.common.FormField
 import kotlinx.coroutines.launch
 
-private enum class Mode { List, AddXtream, AddM3u }
+private enum class Mode { List, AddXtream, AddM3u, Tmdb }
 
 // A free, no-login free-to-air list for testing. Only added when you press its button.
 private const val SAMPLE_NAME = "Sydney free-to-air (test)"
@@ -40,6 +40,7 @@ private const val SAMPLE_GUIDE = "https://i.mjh.nz/au/Sydney/epg.xml.gz"
 @Composable
 fun SourcesScreen(startAdding: Boolean = false) {
     val repo = LocalAppContainer.current.repository
+    val media = LocalAppContainer.current.media
     val scope = rememberCoroutineScope()
     val sources by repo.sources.collectAsState(initial = emptyList())
     val refreshing by repo.refreshing.collectAsState()
@@ -54,7 +55,7 @@ fun SourcesScreen(startAdding: Boolean = false) {
             onSave = { name, server, user, pass ->
                 scope.launch {
                     runCatching { repo.addXtream(name, server, user, pass) }
-                        .onSuccess { id -> mode = Mode.List; formError = null; repo.refresh(id) }
+                        .onSuccess { id -> mode = Mode.List; formError = null; repo.refresh(id); media.refresh(id, force = true) }
                         .onFailure { formError = it.message ?: "That source couldn't be saved" }
                 }
             },
@@ -69,6 +70,13 @@ fun SourcesScreen(startAdding: Boolean = false) {
                 }
             },
         )
+        Mode.Tmdb -> TmdbForm(
+            hasKey = media.tmdbKey != null,
+            onCancel = { mode = Mode.List },
+            onCheck = { key -> media.checkTmdbKey(key) },
+            onSave = { key -> media.tmdbKey = key; mode = Mode.List },
+            onRemove = { media.tmdbKey = null; mode = Mode.List },
+        )
         Mode.List -> Column(Modifier.fillMaxSize()) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Button(onClick = { mode = Mode.AddXtream }) { Text("Add Xtream login") }
@@ -79,15 +87,25 @@ fun SourcesScreen(startAdding: Boolean = false) {
                         repo.refresh(id)
                     }
                 }) { Text("Add free Sydney test list") }
-                OutlinedButton(onClick = { scope.launch { repo.refreshAll(force = true) } }) {
+                OutlinedButton(onClick = { scope.launch { repo.refreshAll(force = true); media.refreshAll(force = true) } }) {
                     Text(if (refreshing) "Refreshing..." else "Refresh all")
                 }
+                OutlinedButton(onClick = { mode = Mode.Tmdb }) { Text("Pictures (TMDB key)") }
             }
             Spacer(Modifier.height(16.dp))
             if (sources.isEmpty()) {
                 Text("No sources yet. Your logins are stored encrypted on this device only.")
             }
             LazyColumn {
+                item(key = "credits") {
+                    Text(
+                        "Pictures: from your provider first, then TMDB (with your own key) and TVmaze. " +
+                            "This product uses the TMDB API but is not endorsed or certified by TMDB. " +
+                            "TV show data from TVmaze, licensed CC BY-SA.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 items(sources, key = { it.id }) { source ->
                     ListItem(
                         selected = chosen == source.id,
@@ -98,7 +116,7 @@ fun SourcesScreen(startAdding: Boolean = false) {
                     if (chosen == source.id) {
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Spacer(Modifier.width(16.dp))
-                            Button(onClick = { scope.launch { repo.refresh(source.id) } }) { Text("Refresh now") }
+                            Button(onClick = { scope.launch { repo.refresh(source.id); media.refresh(source.id, force = true) } }) { Text("Refresh now") }
                             OutlinedButton(onClick = {
                                 chosen = null
                                 scope.launch { repo.remove(source.id) }
@@ -118,7 +136,9 @@ private fun summary(source: SourceEntity): String {
         "refreshed " + DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
     } ?: "not refreshed yet"
     val error = source.lastError?.let { " · Last refresh failed: $it" } ?: ""
-    return "$kind · ${source.channelCount} channels · $refreshed$error"
+    val vod = if (source.type == SourceEntity.TYPE_XTREAM) " · ${source.movieCount} movies · ${source.seriesCount} series" else ""
+    val vodError = source.mediaError?.let { " · Movies and series: $it" } ?: ""
+    return "$kind · ${source.channelCount} channels$vod · $refreshed$error$vodError"
 }
 
 @Composable
@@ -170,6 +190,40 @@ private fun M3uForm(
             Button(onClick = { onSave(name, playlist, guide.ifBlank { null }) }, enabled = playlist.isNotBlank()) {
                 Text("Save and refresh")
             }
+            OutlinedButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+}
+
+@Composable
+private fun TmdbForm(
+    hasKey: Boolean,
+    onCancel: () -> Unit,
+    onCheck: suspend (String) -> Boolean,
+    onSave: (String) -> Unit,
+    onRemove: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.width(720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Pictures from TMDB", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "TMDB is free for personal use. Make a free account at themoviedb.org, then copy your API key from its " +
+                "settings into this box. It's stored encrypted on this Shield only, and only movie and show titles are sent to TMDB.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        if (hasKey) Text("A key is saved.", style = MaterialTheme.typography.bodySmall)
+        FormField("TMDB API key or read access token", key, { key = it }, secret = true)
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Button(onClick = {
+                scope.launch {
+                    note = "Checking with TMDB..."
+                    if (onCheck(key)) onSave(key.trim()) else note = "TMDB didn't accept that key. Check it and try again."
+                }
+            }, enabled = key.isNotBlank()) { Text("Check and save") }
+            if (hasKey) OutlinedButton(onClick = onRemove) { Text("Remove key") }
             OutlinedButton(onClick = onCancel) { Text("Cancel") }
         }
     }

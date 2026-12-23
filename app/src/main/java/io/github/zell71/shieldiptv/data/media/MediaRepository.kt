@@ -1,0 +1,197 @@
+package io.github.zell71.shieldiptv.data.media
+
+import io.github.zell71.shieldiptv.data.SourceRepository
+import io.github.zell71.shieldiptv.data.db.AppDatabase
+import io.github.zell71.shieldiptv.data.db.ArtworkEntity
+import io.github.zell71.shieldiptv.data.db.KIND_MOVIE
+import io.github.zell71.shieldiptv.data.db.KIND_SERIES
+import io.github.zell71.shieldiptv.data.db.MediaCategoryEntity
+import io.github.zell71.shieldiptv.data.db.MovieEntity
+import io.github.zell71.shieldiptv.data.db.ProgressEntity
+import io.github.zell71.shieldiptv.data.db.SeriesEntity
+import io.github.zell71.shieldiptv.data.db.SourceEntity
+import io.github.zell71.shieldiptv.data.remote.MovieDetails
+import io.github.zell71.shieldiptv.data.remote.SeriesDetails
+import io.github.zell71.shieldiptv.data.remote.SourceException
+import io.github.zell71.shieldiptv.data.remote.XtreamCategory
+import io.github.zell71.shieldiptv.data.remote.XtreamClient
+import io.github.zell71.shieldiptv.data.remote.XtreamUrls
+import io.github.zell71.shieldiptv.data.secure.SecretStore
+import io.github.zell71.shieldiptv.domain.MediaNames
+import io.github.zell71.shieldiptv.domain.NameParser
+import java.io.IOException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** A row on the Movies or Series screen. */
+data class MediaRowData<T>(val title: String, val items: List<T>)
+
+/** Movies and series from Xtream sources, where you stopped in each, and their pictures. */
+class MediaRepository(
+    private val db: AppDatabase,
+    private val sources: SourceRepository,
+    private val secrets: SecretStore,
+    private val xtream: XtreamClient,
+    private val artworkClient: ArtworkClient,
+) {
+    private val lock = Mutex()
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+    private val movieInfo = object : LinkedHashMap<String, MovieDetails>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MovieDetails>?) = size > 50
+    }
+    private val seriesInfo = object : LinkedHashMap<String, SeriesDetails>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SeriesDetails>?) = size > 20
+    }
+
+    fun categories(sourceId: Long, kind: String) = db.media().observeCategories(sourceId, kind)
+    fun recentProgress(sourceId: Long, kind: String) = db.media().observeRecentProgress(sourceId, kind)
+    fun progress(sourceId: Long, kind: String, itemId: String) = db.media().observeProgress(sourceId, kind, itemId)
+    fun seriesProgress(sourceId: Long, seriesId: String) = db.media().observeSeriesProgress(sourceId, seriesId)
+
+    suspend fun movie(sourceId: Long, streamId: String) = db.media().movie(sourceId, streamId)
+    suspend fun series(sourceId: Long, seriesId: String) = db.media().series(sourceId, seriesId)
+
+    suspend fun movieRows(sourceId: Long, codes: List<String>, categories: List<MediaCategoryEntity>, perRow: Int = 30) =
+        buildList {
+            val recent = db.media().recentMovies(sourceId, codes, perRow)
+            if (recent.isNotEmpty()) add(MediaRowData("Recently added", recent))
+            categories.forEach { c ->
+                val items = db.media().moviesIn(sourceId, c.categoryId, perRow)
+                if (items.isNotEmpty()) add(MediaRowData(c.baseName, items))
+            }
+        }
+
+    suspend fun seriesRows(sourceId: Long, codes: List<String>, categories: List<MediaCategoryEntity>, perRow: Int = 30) =
+        buildList {
+            val recent = db.media().recentSeries(sourceId, codes, perRow)
+            if (recent.isNotEmpty()) add(MediaRowData("Recently updated", recent))
+            categories.forEach { c ->
+                val items = db.media().seriesIn(sourceId, c.categoryId, perRow)
+                if (items.isNotEmpty()) add(MediaRowData(c.baseName, items))
+            }
+        }
+
+    /** Refreshes movies and series for every Xtream source, unless done in the last few hours. */
+    suspend fun refreshAll(force: Boolean) {
+        db.sources().getAll().filter { it.type == SourceEntity.TYPE_XTREAM }.forEach { refresh(it.id, force) }
+    }
+
+    suspend fun refresh(sourceId: Long, force: Boolean) = lock.withLock {
+        val source = db.sources().get(sourceId) ?: return@withLock
+        if (source.type != SourceEntity.TYPE_XTREAM) return@withLock
+        val last = source.mediaRefreshedAt
+        if (!force && last != null && System.currentTimeMillis() - last < MIN_GAP_MS) return@withLock
+        _refreshing.value = true
+        try {
+            val login = sources.xtreamLogin(sourceId) ?: throw SourceException("The saved login couldn't be read")
+            val movieCats = xtream.movieCategories(login)
+            val movies = xtream.movies(login)
+            db.media().replaceMovies(sourceId, categories(sourceId, KIND_MOVIE, movieCats), movies.map { m ->
+                val name = MediaNames.parse(m.name)
+                MovieEntity(sourceId, m.streamId, m.name, name.title, name.year, countryOf(name.countryCode, m.categoryId, movieCats),
+                    m.categoryId, m.posterUrl, m.rating, m.addedAt, m.extension, m.tmdbId)
+            })
+            val seriesCats = xtream.seriesCategories(login)
+            val series = xtream.series(login)
+            db.media().replaceSeries(sourceId, categories(sourceId, KIND_SERIES, seriesCats), series.map { s ->
+                val name = MediaNames.parse(s.name)
+                SeriesEntity(sourceId, s.seriesId, s.name, name.title, name.year ?: s.releaseDate?.take(4)?.toIntOrNull(),
+                    countryOf(name.countryCode, s.categoryId, seriesCats), s.categoryId, s.posterUrl, s.backdropUrl,
+                    s.plot, s.genre, s.rating, s.updatedAt, s.tmdbId)
+            })
+            val fresh = db.sources().get(sourceId) ?: source
+            db.sources().update(fresh.copy(mediaRefreshedAt = System.currentTimeMillis(), movieCount = movies.size,
+                seriesCount = series.size, mediaError = null))
+        } catch (e: Exception) {
+            val fresh = db.sources().get(sourceId) ?: source
+            db.sources().update(fresh.copy(mediaError = safeMessage(e)))
+        } finally {
+            _refreshing.value = false
+        }
+        Unit
+    }
+
+    suspend fun movieDetails(sourceId: Long, streamId: String): MovieDetails? {
+        val key = "$sourceId/$streamId"
+        synchronized(movieInfo) { movieInfo[key] }?.let { return it }
+        val login = sources.xtreamLogin(sourceId) ?: return null
+        val details = runCatching { xtream.movieInfo(login, streamId) }.getOrNull() ?: return null
+        synchronized(movieInfo) { movieInfo[key] = details }
+        return details
+    }
+
+    suspend fun seriesDetails(sourceId: Long, seriesId: String): SeriesDetails? {
+        val key = "$sourceId/$seriesId"
+        synchronized(seriesInfo) { seriesInfo[key] }?.let { return it }
+        val login = sources.xtreamLogin(sourceId) ?: return null
+        val details = runCatching { xtream.seriesInfo(login, seriesId) }.getOrNull() ?: return null
+        synchronized(seriesInfo) { seriesInfo[key] = details }
+        return details
+    }
+
+    /** The address to play a movie or episode. It contains the login, so it is never logged or shown. */
+    fun playUrl(sourceId: Long, kind: String, id: String, extension: String): String? {
+        val login = sources.xtreamLogin(sourceId) ?: return null
+        return if (kind == KIND_MOVIE) XtreamUrls.movie(login, id, extension) else XtreamUrls.episode(login, id, extension)
+    }
+
+    suspend fun saveProgress(row: ProgressEntity) {
+        if (row.positionMs < 5_000) return
+        db.media().saveProgress(row)
+    }
+
+    suspend fun savedProgress(sourceId: Long, kind: String, itemId: String) = db.media().progress(sourceId, kind, itemId)
+
+    // ---- Artwork ----
+
+    var tmdbKey: String?
+        get() = secrets.getText(TMDB_KEY)
+        set(value) = secrets.putText(TMDB_KEY, value)
+
+    suspend fun checkTmdbKey(key: String) = artworkClient.tmdbKeyWorks(key.trim())
+
+    /**
+     * Pictures for a title: the provider's own come first (the caller uses those when present), then TMDB
+     * if you've added a key, then TVmaze for shows. Each lookup is saved, a found one for 30 days and a miss for 7.
+     */
+    suspend fun artwork(isTv: Boolean, title: String, year: Int?, tmdbId: String?): Artwork? {
+        val key = "${if (isTv) "tv" else "movie"}:${tmdbId ?: "${title.lowercase()}|${year ?: ""}"}"
+        val now = System.currentTimeMillis()
+        db.media().artwork(key)?.let { saved ->
+            val age = now - saved.checkedAt
+            val found = saved.posterUrl != null || saved.backdropUrl != null
+            if ((found && age < 30 * DAY) || (!found && age < 7 * DAY)) {
+                return if (found) Artwork(saved.posterUrl, saved.backdropUrl, saved.overview) else null
+            }
+        }
+        val fromTmdb = tmdbKey?.let { artworkClient.tmdb(it, isTv, tmdbId, title, year) }?.takeUnless { it.isEmpty }
+        val result = fromTmdb ?: if (isTv) artworkClient.tvmaze(title)?.takeUnless { it.isEmpty } else null
+        db.media().saveArtwork(ArtworkEntity(key, result?.posterUrl, result?.backdropUrl, result?.overview, now))
+        return result
+    }
+
+    private fun categories(sourceId: Long, kind: String, raw: List<XtreamCategory>) = raw.mapIndexed { i, c ->
+        val parsed = NameParser.parse(c.name)
+        MediaCategoryEntity(sourceId, kind, c.id, c.name, parsed.countryCode, parsed.baseName, i)
+    }
+
+    /** A title's own prefix wins; otherwise it takes its category's country code. */
+    private fun countryOf(fromName: String, categoryId: String, cats: List<XtreamCategory>): String =
+        fromName.ifBlank { cats.firstOrNull { it.id == categoryId }?.let { NameParser.parse(it.name).countryCode } ?: "" }
+
+    private fun safeMessage(e: Exception): String = when (e) {
+        is SourceException -> e.message ?: "Refresh failed"
+        is IOException -> "Couldn't reach the server"
+        else -> "Movies and series couldn't be read"
+    }
+
+    private companion object {
+        const val MIN_GAP_MS = 6 * 60 * 60 * 1000L
+        const val DAY = 24 * 60 * 60 * 1000L
+        const val TMDB_KEY = "tmdb_key"
+    }
+}

@@ -38,14 +38,23 @@ object XtreamUrls {
             .addQueryParameter("password", login.password)
             .build()
 
-    fun live(login: XtreamLogin, streamId: String, extension: String): String =
+    fun live(login: XtreamLogin, streamId: String, extension: String): String = play(login, "live", streamId, extension)
+
+    fun movie(login: XtreamLogin, streamId: String, extension: String): String = play(login, "movie", streamId, extension)
+
+    fun episode(login: XtreamLogin, episodeId: String, extension: String): String = play(login, "series", episodeId, extension)
+
+    /** Play addresses carry the login in their path, so they are never logged or shown. */
+    private fun play(login: XtreamLogin, kind: String, id: String, extension: String): String =
         base(login.serverUrl).newBuilder()
-            .addPathSegment("live")
+            .addPathSegment(kind)
             .addPathSegment(login.username)
             .addPathSegment(login.password)
-            .addPathSegment("$streamId.$extension")
+            .addPathSegment("$id.$extension")
             .build()
             .toString()
+
+    fun withParam(url: HttpUrl, name: String, value: String): HttpUrl = url.newBuilder().addQueryParameter(name, value).build()
 }
 
 class XtreamClient(private val http: OkHttpClient) {
@@ -54,6 +63,16 @@ class XtreamClient(private val http: OkHttpClient) {
         XtreamParser.parseCategories(get(XtreamUrls.api(login, "get_live_categories")))
     suspend fun liveStreams(login: XtreamLogin) =
         XtreamParser.parseStreams(get(XtreamUrls.api(login, "get_live_streams")))
+    suspend fun movieCategories(login: XtreamLogin) =
+        XtreamParser.parseCategories(get(XtreamUrls.api(login, "get_vod_categories")))
+    suspend fun movies(login: XtreamLogin) = MediaParser.parseMovies(get(XtreamUrls.api(login, "get_vod_streams")))
+    suspend fun seriesCategories(login: XtreamLogin) =
+        XtreamParser.parseCategories(get(XtreamUrls.api(login, "get_series_categories")))
+    suspend fun series(login: XtreamLogin) = MediaParser.parseSeries(get(XtreamUrls.api(login, "get_series")))
+    suspend fun movieInfo(login: XtreamLogin, streamId: String) =
+        MediaParser.parseMovieInfo(get(XtreamUrls.withParam(XtreamUrls.api(login, "get_vod_info"), "vod_id", streamId)))
+    suspend fun seriesInfo(login: XtreamLogin, seriesId: String) =
+        MediaParser.parseSeriesInfo(get(XtreamUrls.withParam(XtreamUrls.api(login, "get_series_info"), "series_id", seriesId)))
 
     private suspend fun get(url: HttpUrl): String = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).build()).execute().use { response ->

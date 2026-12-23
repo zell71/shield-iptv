@@ -134,6 +134,9 @@ class SourceRepository(
         db.guide().deleteGuideChannels(sourceId)
         db.guide().deleteFavourites(sourceId)
         db.guide().deleteWatch(sourceId)
+        db.media().replaceMovies(sourceId, emptyList(), emptyList())
+        db.media().replaceSeries(sourceId, emptyList(), emptyList())
+        db.media().deleteProgress(sourceId)
         db.sources().delete(sourceId)
         secrets.remove(sourceId)
     }
@@ -224,6 +227,9 @@ class SourceRepository(
         val login = stored.toLogin() ?: return null
         return XtreamUrls.live(login, variant.streamId, source.liveExtension)
     }
+
+    /** The Xtream login for a source, for movies and series. Never logged. */
+    internal fun xtreamLogin(sourceId: Long): XtreamLogin? = secrets.get(sourceId)?.toLogin()
 
     private fun guideUrl(source: SourceEntity, stored: SourceSecrets): String? = when (source.type) {
         SourceEntity.TYPE_XTREAM -> stored.toLogin()?.let { XtreamUrls.guide(it).toString() }

@@ -7,12 +7,14 @@ import androidx.room.RoomDatabase
     entities = [
         SourceEntity::class, CategoryEntity::class, ChannelEntity::class, CategoryPrefEntity::class,
         ProgrammeEntity::class, FavouriteEntity::class, WatchEventEntity::class, GuideChannelEntity::class,
+        MediaCategoryEntity::class, MovieEntity::class, SeriesEntity::class, ProgressEntity::class, ArtworkEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun sources(): SourceDao
     abstract fun channels(): ChannelDao
     abstract fun guide(): GuideDao
+    abstract fun media(): MediaDao
 }

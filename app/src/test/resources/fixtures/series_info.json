@@ -1,0 +1,5 @@
+{"seasons":[{"season_number":1,"name":"Season 1","cover":"https://img.example.invalid/s7s1.jpg"},{"season_number":3,"name":"Specials"}],
+ "info":{"name":"Quiet Valley","plot":"A small town keeps a secret.","cast":"A. Actor, B. Actor","genre":"Drama","releaseDate":"2019-04-02","backdrop_path":["https://img.example.invalid/s7b.jpg"]},
+ "episodes":{"2":[{"id":"9002","episode_num":1,"title":"Quiet Valley - S02E01","container_extension":"mkv","season":2,"info":{"plot":"Back again.","duration_secs":2700}}],
+             "1":[{"id":"9001","episode_num":2,"title":"Quiet Valley - S01E02","container_extension":"mp4","season":1,"info":{"duration_secs":"2600","movie_image":"https://img.example.invalid/e2.jpg"}},
+                  {"id":"9000","episode_num":1,"title":"Quiet Valley - S01E01","season":"1","info":{}}]}}

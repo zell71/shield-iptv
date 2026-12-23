@@ -20,6 +20,11 @@ data class SourceEntity(
     val guideError: String? = null,
     /** The guide address an M3U playlist names in its header, used when no guide address was typed. */
     val playlistGuideUrl: String? = null,
+    /** Movies and series (Xtream only), refreshed separately from the channels. */
+    val mediaRefreshedAt: Long? = null,
+    val movieCount: Int = 0,
+    val seriesCount: Int = 0,
+    val mediaError: String? = null,
 ) {
     companion object {
         const val TYPE_XTREAM = "xtream"

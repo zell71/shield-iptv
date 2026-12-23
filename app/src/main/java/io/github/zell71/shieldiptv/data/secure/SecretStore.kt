@@ -49,6 +49,28 @@ class SecretStore(context: Context) {
         }.getOrNull()
     }
 
+    /** A single secret value that isn't tied to a source, such as your TMDB key. */
+    fun putText(key: String, value: String?) {
+        if (value.isNullOrBlank()) {
+            prefs.edit().remove("text_$key").apply()
+            return
+        }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val encrypted = cipher.doFinal(value.trim().toByteArray())
+        prefs.edit().putString("text_$key", encode(cipher.iv) + ":" + encode(encrypted)).apply()
+    }
+
+    fun getText(key: String): String? {
+        val parts = prefs.getString("text_$key", null)?.split(':') ?: return null
+        if (parts.size != 2) return null
+        return runCatching {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, decode(parts[0])))
+            String(cipher.doFinal(decode(parts[1])))
+        }.getOrNull()
+    }
+
     fun remove(sourceId: Long) {
         prefs.edit().remove(name(sourceId)).apply()
     }

@@ -23,6 +23,14 @@ import io.github.zell71.shieldiptv.ui.live.guideTabs
 import io.github.zell71.shieldiptv.ui.player.FakeVideo
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlay
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlayState
+import io.github.zell71.shieldiptv.ui.media.MediaBrowseContent
+import io.github.zell71.shieldiptv.ui.media.MediaDetailActions
+import io.github.zell71.shieldiptv.ui.media.MediaDetailContent
+import io.github.zell71.shieldiptv.ui.media.VodOverlay
+import io.github.zell71.shieldiptv.ui.media.VodOverlayState
+import io.github.zell71.shieldiptv.ui.media.movieDetailState
+import io.github.zell71.shieldiptv.ui.media.seriesDetailState
+import io.github.zell71.shieldiptv.domain.WatchProgress
 import io.github.zell71.shieldiptv.ui.shell.AppFrame
 import io.github.zell71.shieldiptv.ui.shell.Destination
 import io.github.zell71.shieldiptv.ui.shell.LockedDestinations
@@ -200,4 +208,42 @@ class ScreenshotTest {
         NavLayout.Default.unpin(Destination.Recordings.name, LockedDestinations).unpin(Destination.Search.name, LockedDestinations),
         NavUi(expanded = true, reordering = Destination.LiveTv),
     )
+
+    @Test fun movies() = shot("9-movies") {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW) {
+            MediaBrowseContent(SampleMedia.movieBrowse, onCountry = {}, onOpen = {})
+        }
+    }
+
+    @Test fun series() = shot("10-series") {
+        AppFrame(Destination.Series, clockOverride = SampleData.NOW) {
+            MediaBrowseContent(SampleMedia.seriesBrowse, onCountry = {}, onOpen = {})
+        }
+    }
+
+    @Test fun movieDetail() = shot("11-movie-detail") {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW) {
+            MediaDetailContent(
+                movieDetailState(SampleMedia.movie, SampleMedia.movieDetails, null, WatchProgress(2_530_000, 6_420_000, 0), false, false),
+                MediaDetailActions(),
+            )
+        }
+    }
+
+    @Test fun seriesDetail() = shot("12-series-detail") {
+        AppFrame(Destination.Series, clockOverride = SampleData.NOW) {
+            MediaDetailContent(
+                seriesDetailState(SampleMedia.show, SampleMedia.showDetails, null, SampleMedia.showProgress, 1, false),
+                MediaDetailActions(),
+            )
+        }
+    }
+
+    @Test fun vodPlayer() = shot("13-movie-player") {
+        Box(Modifier.fillMaxSize()) {
+            FakeVideo("Movie playing")
+            VodOverlay(VodOverlayState("Quiet Valley", "Season 2, episode 2", 1_000_000, 2_700_000, paused = true, error = null,
+                nextLabel = "Up next: S2 E3"))
+        }
+    }
 }
