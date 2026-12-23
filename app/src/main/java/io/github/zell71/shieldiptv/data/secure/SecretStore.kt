@@ -71,6 +71,14 @@ class SecretStore(context: Context) {
         }.getOrNull()
     }
 
+    /** The random key for database values (see FieldCipher), made on first use. */
+    fun fieldKey(): ByteArray {
+        getText(FIELD_KEY)?.let { return Base64.decode(it, Base64.NO_WRAP) }
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        putText(FIELD_KEY, Base64.encodeToString(key, Base64.NO_WRAP))
+        return key
+    }
+
     fun remove(sourceId: Long) {
         prefs.edit().remove(name(sourceId)).apply()
     }
@@ -98,5 +106,6 @@ class SecretStore(context: Context) {
         const val KEYSTORE = "AndroidKeyStore"
         const val ALIAS = "shield_iptv_sources"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val FIELD_KEY = "db_field_key"
     }
 }

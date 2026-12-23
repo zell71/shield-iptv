@@ -23,6 +23,7 @@ import io.github.zell71.shieldiptv.data.remote.SourceException
 import io.github.zell71.shieldiptv.data.remote.XtreamClient
 import io.github.zell71.shieldiptv.data.remote.XtreamLogin
 import io.github.zell71.shieldiptv.data.remote.XtreamUrls
+import io.github.zell71.shieldiptv.data.secure.FieldCipher
 import io.github.zell71.shieldiptv.data.secure.SecretStore
 import io.github.zell71.shieldiptv.data.secure.SourceSecrets
 import io.github.zell71.shieldiptv.domain.CategoryInfo
@@ -49,6 +50,8 @@ class SourceRepository(
     private val xtream: XtreamClient,
     private val m3u: M3uClient,
     private val guideClient: GuideClient,
+    /** Stream addresses from M3U playlists are kept encrypted in the database. */
+    private val fields: FieldCipher,
 ) {
     private val refreshLock = Mutex()
     private var lastTimeZone: String? = null
@@ -113,8 +116,9 @@ class SourceRepository(
         val variant = channel.variants.filter { it.archiveDays > 0 }.maxByOrNull { it.archiveDays } ?: return null
         if (!Catchup.available(variant.archiveDays, programme.start, programme.stop, now)) return null
         val source = db.sources().get(sourceId) ?: return null
-        variant.directUrl?.let { direct ->
-            return Catchup.m3uUrl(direct, variant.catchupMode, variant.catchupSource, programme.start, programme.stop, now)
+        variant.directUrl?.let { sealed ->
+            val direct = fields.open(sealed) ?: return null
+            return Catchup.m3uUrl(direct, variant.catchupMode, fields.open(variant.catchupSource), programme.start, programme.stop, now)
         }
         val login = secrets.get(sourceId)?.toLogin() ?: return null
         val (minutes, start) = Catchup.xtreamParts(programme.start, programme.stop, source.serverTimeZone)
@@ -285,7 +289,7 @@ class SourceRepository(
 
     /** Builds the address to play a channel. The result contains the login, so it is never logged. */
     suspend fun streamUrl(sourceId: Long, variant: ChannelVariant): String? {
-        variant.directUrl?.let { return it }
+        variant.directUrl?.let { return fields.open(it) }
         val source = db.sources().get(sourceId) ?: return null
         val stored = secrets.get(sourceId) ?: return null
         val login = stored.toLogin() ?: return null
@@ -297,7 +301,7 @@ class SourceRepository(
 
     private fun guideUrl(source: SourceEntity, stored: SourceSecrets): String? = when (source.type) {
         SourceEntity.TYPE_XTREAM -> stored.toLogin()?.let { XtreamUrls.guide(it).toString() }
-        else -> stored.guideUrl ?: source.playlistGuideUrl
+        else -> stored.guideUrl ?: fields.open(source.playlistGuideUrl)
     }
 
     private fun withGuideIds(channels: List<ChannelEntity>, guide: List<GuideChannel>): List<ChannelEntity> {
@@ -345,7 +349,7 @@ class SourceRepository(
         val playlistUrl = stored.playlistUrl ?: throw SourceException("The saved playlist address is missing")
         val playlist = m3u.fetch(playlistUrl)
         if (stored.guideUrl == null && playlist.epgUrl != null) {
-            db.sources().get(sourceId)?.let { db.sources().update(it.copy(playlistGuideUrl = playlist.epgUrl)) }
+            db.sources().get(sourceId)?.let { db.sources().update(it.copy(playlistGuideUrl = fields.seal(playlist.epgUrl))) }
         }
         val groups = playlist.entries.map { it.group }.distinct()
         val categories = groups.mapIndexed { index, g -> category(sourceId, g, g, index) }
@@ -361,11 +365,11 @@ class SourceRepository(
                 logoUrl = e.logoUrl,
                 epgChannelId = e.tvgId,
                 sortOrder = index,
-                directUrl = e.url,
+                directUrl = fields.seal(e.url),
                 // A playlist that marks catch-up without saying how long is read as a week.
                 archiveDays = if (e.catchupMode != null || e.catchupSource != null) e.catchupDays.takeIf { it > 0 } ?: 7 else 0,
                 catchupMode = e.catchupMode,
-                catchupSource = e.catchupSource,
+                catchupSource = fields.seal(e.catchupSource),
             )
         }.distinctBy { it.streamId }
         return categories to channels

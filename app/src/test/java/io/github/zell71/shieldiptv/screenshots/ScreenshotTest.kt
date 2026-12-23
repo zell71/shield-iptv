@@ -47,6 +47,7 @@ import io.github.zell71.shieldiptv.ui.live.guideDayLabel
 import io.github.zell71.shieldiptv.ui.shell.ReminderCard
 import io.github.zell71.shieldiptv.data.db.ReminderEntity
 import io.github.zell71.shieldiptv.ui.sources.HomeRowsContent
+import io.github.zell71.shieldiptv.ui.sources.XtreamForm
 import org.junit.Test
 import io.github.zell71.shieldiptv.data.sync.SyncPhase
 import io.github.zell71.shieldiptv.data.sync.SyncUiState
@@ -403,4 +404,11 @@ class ScreenshotTest {
         SyncUiState(SyncPhase.Ready, email = "you@example.com", syncOn = true, lastSyncAt = SampleData.NOW - 3 * 60_000L),
         signingOut = true,
     )
+
+    @Test fun plainHttpWarning() = shot("29-plain-http-warning") {
+        AppFrame(Destination.AddPlaylist, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            XtreamForm(error = null, onCancel = {}, onSave = { _, _, _, _ -> },
+                initialName = "My provider", initialServer = "http://example.invalid:8080", initialUsername = "sample")
+        }
+    }
 }

@@ -31,9 +31,28 @@ android {
         buildConfigField("String", "GOOGLE_CLIENT_SECRET", quoted(secret("GOOGLE_OAUTH_CLIENT_SECRET")))
     }
 
+    // Release signing key: kept off GitHub. Point to it in secrets.properties (or GitHub secrets),
+    // with RELEASE_STORE_FILE, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS and RELEASE_KEY_PASSWORD.
+    // Without them, release builds are made unsigned.
+    val releaseStore = secret("RELEASE_STORE_FILE")
+    signingConfigs {
+        if (releaseStore.isNotEmpty()) {
+            create("release") {
+                storeFile = file(releaseStore)
+                storePassword = secret("RELEASE_STORE_PASSWORD")
+                keyAlias = secret("RELEASE_KEY_ALIAS")
+                keyPassword = secret("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Shrunk and obfuscated, no debugging, so the APK gives away as little as possible.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

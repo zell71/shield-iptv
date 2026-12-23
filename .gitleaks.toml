@@ -1,0 +1,28 @@
+# Secret scan for this repository, run on every push (see .github/workflows/build.yml).
+# Uses gitleaks' standard rules plus two for IPTV logins, which are easy to paste by accident.
+title = "shield-iptv"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "xtream-login-in-address"
+description = "An Xtream username and password in an API or playlist address"
+regex = '''(?i)(get|player_api|xmltv|panel_api)\.php\?username=[^&\s'"]+&password=[^&\s'"]+'''
+keywords = ["username="]
+
+[[rules]]
+id = "login-in-address"
+description = "A username and password written into a web address"
+regex = '''https?://[^\s'"/:@$]+:[^\s'"/@$]{3,}@[a-z0-9.-]+'''
+keywords = ["http"]
+
+[[rules]]
+id = "xtream-stream-address"
+description = "An Xtream stream address, which carries the login in its path"
+regex = '''https?://[a-z0-9.-]+(:[0-9]+)?/(live|movie|series|timeshift)/[^/\s'"$]+/[^/\s'"$]+/[0-9]+'''
+keywords = ["/live/", "/movie/", "/series/", "/timeshift/"]
+
+[allowlist]
+description = "Made-up values used in tests"
+regexes = ['''example\.invalid''', '''example\.com''']

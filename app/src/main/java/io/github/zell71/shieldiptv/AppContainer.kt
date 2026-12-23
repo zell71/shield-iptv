@@ -11,6 +11,7 @@ import io.github.zell71.shieldiptv.data.media.MediaRepository
 import io.github.zell71.shieldiptv.data.prefs.UiPrefs
 import io.github.zell71.shieldiptv.data.remote.M3uClient
 import io.github.zell71.shieldiptv.data.remote.XtreamClient
+import io.github.zell71.shieldiptv.data.secure.FieldCipher
 import io.github.zell71.shieldiptv.data.secure.SecretStore
 import io.github.zell71.shieldiptv.data.sync.GoogleAuthClient
 import io.github.zell71.shieldiptv.data.sync.ProfileBridge
@@ -51,7 +52,7 @@ class AppContainer(context: Context) {
     val uiPrefs = UiPrefs(context)
     private val secrets = SecretStore(context)
     private val xtream = XtreamClient(http)
-    val repository = SourceRepository(db, secrets, xtream, M3uClient(http), GuideClient(http))
+    val repository = SourceRepository(db, secrets, xtream, M3uClient(http), GuideClient(http), FieldCipher { secrets.fieldKey() })
     val media = MediaRepository(db, repository, secrets, xtream, ArtworkClient(http))
     val playback = PlaybackController(context.applicationContext, repository, uiPrefs, appScope)
     val reminderScheduler = ReminderScheduler(context.applicationContext)

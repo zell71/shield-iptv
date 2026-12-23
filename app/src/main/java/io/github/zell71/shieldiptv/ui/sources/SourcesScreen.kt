@@ -178,15 +178,32 @@ private fun summary(source: SourceEntity): String {
     return "$kind · ${source.channelCount} channels$vod · $refreshed$error$vodError"
 }
 
+/** Plain http sends the login unencrypted, so the form says so and suggests https. */
 @Composable
-private fun XtreamForm(
+fun PlainHttpNote(address: String) {
+    if (!isPlainHttp(address)) return
+    Text(
+        "This address uses plain http, so your login travels across the internet unencrypted. " +
+            "If your provider offers an https address, use that instead.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
+}
+
+fun isPlainHttp(address: String) = address.trim().startsWith("http://", ignoreCase = true)
+
+@Composable
+internal fun XtreamForm(
     error: String?,
     onCancel: () -> Unit,
     onSave: (name: String, server: String, username: String, password: String) -> Unit,
+    initialName: String = "",
+    initialServer: String = "",
+    initialUsername: String = "",
 ) {
-    var name by remember { mutableStateOf("") }
-    var server by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initialName) }
+    var server by remember { mutableStateOf(initialServer) }
+    var username by remember { mutableStateOf(initialUsername) }
     var password by remember { mutableStateOf("") }
     Column(Modifier.width(640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Add an Xtream login", style = MaterialTheme.typography.headlineSmall)
@@ -194,6 +211,7 @@ private fun XtreamForm(
         FormField("Server address, such as http://example.com:8080", server, { server = it })
         FormField("Username", username, { username = it })
         FormField("Password", password, { password = it }, secret = true)
+        PlainHttpNote(server)
         Text(
             "Stored encrypted on this Shield only.",
             style = MaterialTheme.typography.bodySmall,
@@ -222,6 +240,7 @@ private fun M3uForm(
         FormField("Name", name, { name = it })
         FormField("Playlist address", playlist, { playlist = it })
         FormField("Guide (XMLTV) address, optional", guide, { guide = it })
+        PlainHttpNote(playlist)
         Text("Stored encrypted on this Shield only.", style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Button(onClick = { onSave(name, playlist, guide.ifBlank { null }) }, enabled = playlist.isNotBlank()) {

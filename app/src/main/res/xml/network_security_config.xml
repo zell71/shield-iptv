@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Many IPTV providers only offer plain http, so it stays allowed for them (the app warns when a
+     provider address uses it). Google, TMDB and TVmaze are HTTPS only, and only the system's
+     certificate authorities are trusted, never ones a user installs. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">google.com</domain>
+        <domain includeSubdomains="true">themoviedb.org</domain>
+        <domain includeSubdomains="true">tmdb.org</domain>
+        <domain includeSubdomains="true">tvmaze.com</domain>
+    </domain-config>
+</network-security-config>
