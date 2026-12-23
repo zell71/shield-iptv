@@ -1,0 +1,134 @@
+package io.github.zell71.shieldiptv.domain
+
+/** One provider category, already parsed. */
+data class CategoryInfo(
+    val id: String,
+    val countryCode: String,
+    val baseName: String,
+    val qualities: List<String>,
+    val sortOrder: Int,
+)
+
+/** Provider categories that differ only by quality (HD, RAW, HEVC...) shown as one. */
+data class MergedCategory(
+    val key: String,
+    val countryCode: String,
+    val name: String,
+    val categoryIds: List<String>,
+    val qualities: List<String>,
+    val hidden: Boolean,
+    val sortOrder: Int,
+)
+
+/** All categories that start with the same country code, such as UK. */
+data class CountryGroup(
+    val code: String,
+    val pinned: Boolean,
+    val categories: List<MergedCategory>,
+)
+
+object CategoryGrouping {
+    fun mergedKey(countryCode: String, baseName: String) = "$countryCode|${baseName.lowercase()}"
+
+    fun group(
+        categories: List<CategoryInfo>,
+        pinned: List<String>,
+        hiddenKeys: Set<String>,
+        showHidden: Boolean,
+    ): List<CountryGroup> {
+        val merged = categories
+            .groupBy { mergedKey(it.countryCode, it.baseName) }
+            .map { (key, items) ->
+                val first = items.minBy { it.sortOrder }
+                MergedCategory(
+                    key = key,
+                    countryCode = first.countryCode,
+                    name = first.baseName,
+                    categoryIds = items.sortedBy { it.sortOrder }.map { it.id },
+                    qualities = items.flatMap { it.qualities }.distinct(),
+                    hidden = key in hiddenKeys,
+                    sortOrder = first.sortOrder,
+                )
+            }
+            .filter { showHidden || !it.hidden }
+
+        val pinnedUpper = pinned.map { it.uppercase() }
+        return merged
+            .groupBy { it.countryCode }
+            .map { (code, items) ->
+                CountryGroup(code, code in pinnedUpper, items.sortedBy { it.sortOrder })
+            }
+            .sortedWith(
+                compareBy<CountryGroup>(
+                    { if (it.pinned) pinnedUpper.indexOf(it.code) else Int.MAX_VALUE },
+                    { if (it.code == NameParser.OTHER) 1 else 0 },
+                    { it.code },
+                )
+            )
+    }
+}
+
+/** One channel row from the provider, already parsed. */
+data class ChannelInfo(
+    val streamId: String,
+    val name: String,
+    val baseName: String,
+    val qualities: List<String>,
+    val logoUrl: String?,
+    val epgChannelId: String?,
+    val sortOrder: Int,
+    val directUrl: String?,
+)
+
+/** One quality version of a channel. */
+data class ChannelVariant(
+    val streamId: String,
+    val label: String,
+    val qualities: List<String>,
+    val directUrl: String?,
+)
+
+/** Channels that differ only by quality, shown as one with a quality picker. */
+data class MergedChannel(
+    val key: String,
+    val name: String,
+    val logoUrl: String?,
+    val epgChannelId: String?,
+    val variants: List<ChannelVariant>,
+)
+
+object ChannelMerging {
+    val defaultQualityOrder = listOf("FHD", "HD", "RAW", "HEVC", "UHD", "4K", "SD")
+
+    fun merge(channels: List<ChannelInfo>): List<MergedChannel> =
+        channels
+            .sortedBy { it.sortOrder }
+            .groupBy { it.baseName.lowercase() }
+            .map { (key, items) ->
+                val first = items.first()
+                MergedChannel(
+                    key = key,
+                    name = first.baseName,
+                    logoUrl = items.firstNotNullOfOrNull { it.logoUrl },
+                    epgChannelId = items.firstNotNullOfOrNull { it.epgChannelId },
+                    variants = items.map {
+                        ChannelVariant(
+                            streamId = it.streamId,
+                            label = it.qualities.joinToString(" ").ifEmpty { "Standard" },
+                            qualities = it.qualities,
+                            directUrl = it.directUrl,
+                        )
+                    },
+                )
+            }
+
+    /** Picks the variant that best matches the preferred quality order. */
+    fun pickVariant(channel: MergedChannel, preferred: List<String>): Int {
+        for (quality in preferred) {
+            val index = channel.variants.indexOfFirst { quality in it.qualities }
+            if (index >= 0) return index
+        }
+        val plain = channel.variants.indexOfFirst { it.qualities.isEmpty() }
+        return if (plain >= 0) plain else 0
+    }
+}

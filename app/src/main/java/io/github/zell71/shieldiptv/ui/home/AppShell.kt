@@ -15,7 +15,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,13 +28,31 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Tab
 import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
+import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.ui.live.LiveTvScreen
+import io.github.zell71.shieldiptv.ui.player.PlayerScreen
+import io.github.zell71.shieldiptv.ui.sources.SourcesScreen
 
-private val Tabs = listOf("Home", "Live TV", "Movies", "Series")
+private val Tabs = listOf("Home", "Live TV", "Movies", "Series", "Sources")
 
-/** Top-level layout: tabs across the top, the selected screen below. Placeholder content for phase 1. */
+private data class PlayRequest(val sourceId: Long, val channels: List<MergedChannel>, val index: Int)
+
+/** Top-level layout: tabs across the top, or the full-screen player. */
 @Composable
 fun AppShell() {
-    var selected by remember { mutableIntStateOf(0) }
+    var selected by rememberSaveable { mutableIntStateOf(1) }
+    var playing by remember { mutableStateOf<PlayRequest?>(null) }
+
+    val request = playing
+    if (request != null) {
+        PlayerScreen(
+            sourceId = request.sourceId,
+            channels = request.channels,
+            startIndex = request.index,
+            onBack = { playing = null },
+        )
+        return
+    }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(horizontal = 48.dp, vertical = 24.dp)) {
@@ -52,6 +72,10 @@ fun AppShell() {
             Spacer(Modifier.height(24.dp))
             when (selected) {
                 0 -> HomePlaceholder()
+                1 -> LiveTvScreen(onPlay = { sourceId, channels, index ->
+                    playing = PlayRequest(sourceId, channels, index)
+                })
+                4 -> SourcesScreen()
                 else -> ComingSoon(Tabs[selected])
             }
         }
