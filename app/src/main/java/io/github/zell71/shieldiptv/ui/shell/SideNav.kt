@@ -125,6 +125,7 @@ fun SideNav(
             value = System.currentTimeMillis()
         }
     }
+    val active = playlists.firstOrNull { it.id == activePlaylist } ?: playlists.firstOrNull()
     val pinned = layout.pinned(AllDestinationKeys).map { Destination.valueOf(it) }
     val more = layout.more(AllDestinationKeys).map { Destination.valueOf(it) }
     val width by animateDpAsState(if (shown.expanded) OpenWidth else RailWidth, label = "nav width")
@@ -156,7 +157,6 @@ fun SideNav(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             // Top left, like UHF: the playlist being shown. Press it to switch to another.
-            val active = playlists.firstOrNull { it.id == activePlaylist } ?: playlists.firstOrNull()
             val title = active?.name ?: "Shield IPTV"
             Surface(
                 onClick = { if (playlists.size > 1) ui = ui.copy(playlistsOpen = true) },
