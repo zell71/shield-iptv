@@ -38,6 +38,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import io.github.zell71.shieldiptv.data.sync.ProfileCrypto
+import io.github.zell71.shieldiptv.data.sync.ProfileStore
 import io.github.zell71.shieldiptv.data.sync.SyncPhase
 import io.github.zell71.shieldiptv.data.sync.SyncUiState
 import io.github.zell71.shieldiptv.ui.common.FormField
@@ -250,7 +251,10 @@ private fun Ready(state: SyncUiState, actions: AccountActions, now: Long, startS
     if (state.versions.isNotEmpty()) {
         Spacer(Modifier.height(24.dp))
         Text("Saved copies in your Google Drive", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("The last ${state.versions.size} are kept. Restoring one puts it on this TV and your other TVs.", style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Up to ${ProfileStore.KEEP_VERSIONS} copies are kept. Restoring one puts it on this TV and your other TVs.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         Spacer(Modifier.height(8.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(state.versions.size) { i ->
