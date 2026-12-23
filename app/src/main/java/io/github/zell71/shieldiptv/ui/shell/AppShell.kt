@@ -57,14 +57,8 @@ fun AppFrame(
     navUi: NavUi? = null,
     content: @Composable () -> Unit,
 ) {
-    // The menu sits over the screen's left edge; the screen itself starts after the icon rail.
     Surface(modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().padding(top = 24.dp, end = 32.dp, bottom = 16.dp, start = RailWidth + 8.dp)) {
-                content()
-            }
-            SideNav(selected, layout, actions, clockOverride, navUi)
-        }
+        SideNav(selected, layout, actions, clockOverride, navUi, content)
     }
 }
 

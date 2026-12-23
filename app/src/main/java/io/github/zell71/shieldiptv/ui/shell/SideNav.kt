@@ -92,6 +92,7 @@ fun SideNav(
     actions: NavActions,
     clockOverride: Long? = null,
     forcedUi: NavUi? = null,
+    content: @Composable () -> Unit,
 ) {
     var ui by remember { mutableStateOf(NavUi()) }
     // Where focus goes back to when a dialog closes, since the dialog took it away from the menu.
@@ -126,14 +127,14 @@ fun SideNav(
     if (shown.handleFor != null && shown.optionsFor == null) BackHandler { ui = ui.copy(handleFor = null) }
 
     Box(Modifier.fillMaxSize()) {
-        // Dim the screen behind the open menu so the names read clearly.
-        if (shown.expanded) Box(Modifier.fillMaxSize().background(Color(0x99000000)))
+      // Like Plex, the open menu pushes the screen to the right instead of covering it.
+      Row(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .width(width)
                 .fillMaxHeight()
                 .padding(14.dp)
-                .background(if (shown.expanded) Color(0xFF17181D) else Color(0xFF121317), RoundedCornerShape(24.dp))
+                .background(Color(0xFF17181D), RoundedCornerShape(24.dp))
                 .padding(horizontal = 10.dp, vertical = 18.dp)
                 .onFocusChanged { state ->
                     if (forcedUi == null && state.hasFocus != ui.expanded) {
@@ -184,6 +185,10 @@ fun SideNav(
                 )
             }
         }
+        Box(Modifier.weight(1f).fillMaxHeight().padding(top = 24.dp, end = 32.dp, bottom = 16.dp, start = 8.dp)) {
+            content()
+        }
+      }
 
         shown.optionsFor?.let { destination ->
             OptionsDialog(
