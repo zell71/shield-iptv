@@ -32,6 +32,8 @@ data class MediaCard(
     val subtitle: String?,
     val posterUrl: String?,
     val progress: Float? = null,
+    /** Its place in a Top 10 row, drawn large on the poster. */
+    val rank: Int? = null,
 )
 
 /** A picture from the provider or TMDB, or the title on a coloured tile when there's none. */
@@ -61,6 +63,17 @@ fun PosterCard(card: MediaCard, onClick: () -> Unit) {
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66000000))) {
                         Box(Modifier.fillMaxWidth(p).height(4.dp).background(MaterialTheme.colorScheme.primary))
                     }
+                }
+                card.rank?.let { n ->
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(64.dp)
+                        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))))
+                    Text(
+                        n.toString(),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 2.dp),
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+                        color = Color.White,
+                    )
                 }
             }
         }

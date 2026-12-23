@@ -94,3 +94,6 @@ data class ArtworkEntity(
 const val KIND_MOVIE = "movie"
 const val KIND_SERIES = "series"
 const val KIND_EPISODE = "episode"
+
+/** Just enough of a title to match it to a TMDB list. */
+data class CatalogRow(val id: String, val tmdbId: String?, val title: String, val year: Int?)

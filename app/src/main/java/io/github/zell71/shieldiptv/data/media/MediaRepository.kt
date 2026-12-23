@@ -1,5 +1,12 @@
 package io.github.zell71.shieldiptv.data.media
 
+import io.github.zell71.shieldiptv.domain.CatalogTitle
+import io.github.zell71.shieldiptv.domain.Discovery
+import io.github.zell71.shieldiptv.domain.ListedTitle
+import io.github.zell71.shieldiptv.domain.ChannelMerging
+import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.data.db.CatalogRow
+import io.github.zell71.shieldiptv.data.toInfo
 import io.github.zell71.shieldiptv.data.SourceRepository
 import io.github.zell71.shieldiptv.data.db.AppDatabase
 import io.github.zell71.shieldiptv.data.db.ArtworkEntity
@@ -27,6 +34,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** A row on the Movies or Series screen. categoryId is set for a category's row, for See all. */
+data class SearchResults(val channels: List<MergedChannel>, val movies: List<MovieEntity>, val series: List<SeriesEntity>) {
+    val isEmpty get() = channels.isEmpty() && movies.isEmpty() && series.isEmpty()
+}
+
 data class MediaRowData<T>(val title: String, val items: List<T>, val categoryId: String? = null)
 
 /** "Netflix Series" with tags 4K and Dolby Audio reads "Netflix Series · 4K · Dolby Audio". */
@@ -77,6 +88,75 @@ class MediaRepository(
                 if (items.isNotEmpty()) add(MediaRowData(c.label(), items, c.categoryId))
             }
         }
+
+    private val lists = mutableMapOf<String, Pair<Long, List<ListedTitle>>>()
+
+    /**
+     * TMDB's Trending, Popular and Coming soon lists matched to what this playlist has, in TMDB's order.
+     * Needs your TMDB key; each list is fetched at most every 6 hours. Titles the playlist doesn't have are left out.
+     */
+    suspend fun discoveryMovieRows(sourceId: Long): List<MediaRowData<MovieEntity>> {
+        val key = tmdbKey ?: return emptyList()
+        val catalog = db.media().movieCatalog(sourceId)
+        if (catalog.isEmpty()) return emptyList()
+        return discovery(key, false, catalog).map { (title, ids) ->
+            val byId = db.media().moviesByIds(sourceId, ids).associateBy { it.streamId }
+            MediaRowData(title, ids.mapNotNull { byId[it] })
+        }.filter { it.items.isNotEmpty() }
+    }
+
+    suspend fun discoverySeriesRows(sourceId: Long): List<MediaRowData<SeriesEntity>> {
+        val key = tmdbKey ?: return emptyList()
+        val catalog = db.media().seriesCatalog(sourceId)
+        if (catalog.isEmpty()) return emptyList()
+        return discovery(key, true, catalog).map { (title, ids) ->
+            val byId = db.media().seriesByIds(sourceId, ids).associateBy { it.seriesId }
+            MediaRowData(title, ids.mapNotNull { byId[it] })
+        }.filter { it.items.isNotEmpty() }
+    }
+
+    private suspend fun discovery(key: String, isTv: Boolean, catalog: List<CatalogRow>): List<Pair<String, List<String>>> {
+        val specs = if (isTv) listOf(
+            Triple(TOP_10, "trending/tv/week", null),
+            Triple("Popular", "tv/popular", null),
+            Triple("New episodes this week", "tv/on_the_air", null),
+        ) else listOf(
+            Triple(TOP_10, "trending/movie/week", null),
+            Triple("Popular", "movie/popular", REGION),
+            Triple("Coming soon", "movie/upcoming", REGION),
+        )
+        return specs.map { (title, path, region) ->
+            val list = cachedList(key, path, isTv, region)
+            val matched = Discovery.match(list, catalog) { CatalogTitle(it.id, it.tmdbId, it.title, it.year) }
+                .map { it.second.id }
+            title to if (title == TOP_10) matched.take(10) else matched.take(30)
+        }
+    }
+
+    private suspend fun cachedList(key: String, path: String, isTv: Boolean, region: String?): List<ListedTitle> {
+        val now = System.currentTimeMillis()
+        lists[path]?.let { (at, list) -> if (now - at < 6 * HOUR && list.isNotEmpty()) return list }
+        // Two pages give the matcher 40 titles to find in your playlist.
+        val list = (artworkClient.tmdbList(key, path, isTv, region, 1) + artworkClient.tmdbList(key, path, isTv, region, 2))
+            .distinctBy { it.tmdbId ?: it.title }
+        lists[path] = now to list
+        return list
+    }
+
+    /** Channels, movies and series in this playlist whose names contain the words typed, best matches first. */
+    suspend fun search(sourceId: Long, query: String, limit: Int = 30): SearchResults {
+        val q = query.trim()
+        if (q.length < 2) return SearchResults(emptyList(), emptyList(), emptyList())
+        val escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val pattern = "%$escaped%"
+        val prefix = "$escaped%"
+        val channels = ChannelMerging.merge(db.guide().searchChannels(sourceId, pattern, prefix, limit * 3).map { it.toInfo() }).take(limit)
+        return SearchResults(
+            channels = channels,
+            movies = db.media().searchMovies(sourceId, pattern, prefix, limit),
+            series = db.media().searchSeries(sourceId, pattern, prefix, limit),
+        )
+    }
 
     suspend fun allMoviesIn(sourceId: Long, categoryId: String) = db.media().moviesIn(sourceId, categoryId, 3000)
     suspend fun allSeriesIn(sourceId: Long, categoryId: String) = db.media().seriesIn(sourceId, categoryId, 3000)
@@ -198,6 +278,9 @@ class MediaRepository(
     }
 
     private companion object {
+        const val TOP_10 = "Top 10 this week"
+        const val REGION = "AU"
+        const val HOUR = 60 * 60 * 1000L
         const val MIN_GAP_MS = 6 * 60 * 60 * 1000L
         const val DAY = 24 * 60 * 60 * 1000L
         const val TMDB_KEY = "tmdb_key"

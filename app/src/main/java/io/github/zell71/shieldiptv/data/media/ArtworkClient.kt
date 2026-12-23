@@ -10,6 +10,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import io.github.zell71.shieldiptv.domain.ListedTitle
 
 data class Artwork(val posterUrl: String?, val backdropUrl: String?, val overview: String?) {
     val isEmpty get() = posterUrl == null && backdropUrl == null
@@ -41,6 +42,29 @@ class ArtworkClient(private val http: OkHttpClient) {
             backdropUrl = hit.str("backdrop_path")?.let { "https://image.tmdb.org/t/p/w1280$it" },
             overview = hit.str("overview")?.takeIf { it.isNotBlank() },
         )
+    }
+
+    /**
+     * One of TMDB's lists, such as trending/movie/week or movie/upcoming, as titles with their TMDB number.
+     * Only the key and the list's name are sent.
+     */
+    suspend fun tmdbList(apiKey: String, path: String, isTv: Boolean, region: String? = null, page: Int = 1): List<ListedTitle> {
+        val url = "https://api.themoviedb.org/3".toHttpUrl().newBuilder().addPathSegments(path)
+            .addQueryParameter("page", page.toString())
+            .apply { if (region != null) addQueryParameter("region", region) }.build()
+        val body = get(withKey(url, apiKey), bearer = apiKey.takeIf { it.length > 60 }) ?: return emptyList()
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject ?: return emptyList()
+        return (root["results"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { r ->
+            val title = (if (isTv) r.str("name") ?: r.str("original_name") else r.str("title") ?: r.str("original_title")) ?: return@mapNotNull null
+            val date = if (isTv) r.str("first_air_date") else r.str("release_date")
+            ListedTitle(
+                tmdbId = r.str("id"),
+                title = title,
+                year = date?.take(4)?.toIntOrNull(),
+                posterUrl = r.str("poster_path")?.let { "https://image.tmdb.org/t/p/w500$it" },
+                releaseDate = date?.takeIf { it.isNotBlank() },
+            )
+        }
     }
 
     /** Checks a key with TMDB's configuration call. */

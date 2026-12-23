@@ -151,6 +151,9 @@ abstract class GuideDao {
     )
     abstract fun observeFavouriteChannels(sourceId: Long): Flow<List<ChannelEntity>>
 
+    @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND baseName LIKE :pattern ESCAPE '\\' ORDER BY (baseName LIKE :prefix ESCAPE '\\') DESC, sortOrder LIMIT :limit")
+    abstract suspend fun searchChannels(sourceId: Long, pattern: String, prefix: String, limit: Int): List<ChannelEntity>
+
     @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND lower(baseName) IN (:keys) ORDER BY sortOrder")
     abstract suspend fun channelsByKeys(sourceId: Long, keys: List<String>): List<ChannelEntity>
 

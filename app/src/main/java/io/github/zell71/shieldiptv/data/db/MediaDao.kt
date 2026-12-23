@@ -31,6 +31,24 @@ interface MediaDao {
     @Query("SELECT * FROM series WHERE sourceId = :sourceId AND seriesId = :seriesId")
     suspend fun series(sourceId: Long, seriesId: String): SeriesEntity?
 
+    @Query("SELECT streamId AS id, tmdbId, title, year FROM movies WHERE sourceId = :sourceId")
+    suspend fun movieCatalog(sourceId: Long): List<CatalogRow>
+
+    @Query("SELECT seriesId AS id, tmdbId, title, year FROM series WHERE sourceId = :sourceId")
+    suspend fun seriesCatalog(sourceId: Long): List<CatalogRow>
+
+    @Query("SELECT * FROM movies WHERE sourceId = :sourceId AND streamId IN (:ids)")
+    suspend fun moviesByIds(sourceId: Long, ids: List<String>): List<MovieEntity>
+
+    @Query("SELECT * FROM series WHERE sourceId = :sourceId AND seriesId IN (:ids)")
+    suspend fun seriesByIds(sourceId: Long, ids: List<String>): List<SeriesEntity>
+
+    @Query("SELECT * FROM movies WHERE sourceId = :sourceId AND title LIKE :pattern ESCAPE '\\' ORDER BY (title LIKE :prefix ESCAPE '\\') DESC, year DESC LIMIT :limit")
+    suspend fun searchMovies(sourceId: Long, pattern: String, prefix: String, limit: Int): List<MovieEntity>
+
+    @Query("SELECT * FROM series WHERE sourceId = :sourceId AND title LIKE :pattern ESCAPE '\\' ORDER BY (title LIKE :prefix ESCAPE '\\') DESC, year DESC LIMIT :limit")
+    suspend fun searchSeries(sourceId: Long, pattern: String, prefix: String, limit: Int): List<SeriesEntity>
+
     @Query("SELECT COUNT(*) FROM movies WHERE sourceId = :sourceId")
     fun observeMovieCount(sourceId: Long): Flow<Int>
 

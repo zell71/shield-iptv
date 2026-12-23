@@ -107,8 +107,16 @@ fun MediaBrowseScreen(
     // Continue watching: one card per movie, or per series for the latest episode you were in.
     val resumable = progress.filter { it.toProgress().canResume }
         .let { list -> if (kind == KIND_MOVIE) list else list.distinctBy { it.seriesId } }
+    // Trending, Popular and Coming soon from TMDB, matched to this playlist. Empty without a TMDB key.
+    val discovery by produceState(emptyList<MediaRow>(), sourceId, kind, categories.size) {
+        value = runCatching {
+            if (kind == KIND_MOVIE) media.discoveryMovieRows(sourceId).map { r -> MediaRow(r.title, r.items.map { it.card() }) }
+            else media.discoverySeriesRows(sourceId).map { r -> MediaRow(r.title, r.items.map { it.card() }) }
+        }.getOrDefault(emptyList()).map { it.ranked() }
+    }
     val allRows = buildList {
         if (resumable.isNotEmpty()) add(MediaRow("Continue watching", resumable.map { it.card() }))
+        addAll(discovery)
         addAll(rows.orEmpty())
     }
     val refreshing by media.refreshing.collectAsState()
@@ -266,3 +274,7 @@ fun MediaGridScreen(ref: MediaGridRef, onOpen: (MediaRef) -> Unit) {
         onOpen(MediaRef(ref.sourceId, if (ref.kind == KIND_MOVIE) KIND_MOVIE else KIND_SERIES, id))
     }
 }
+
+/** Numbers the cards of a Top 10 row. */
+fun MediaRow.ranked(): MediaRow =
+    if (title.startsWith("Top 10")) copy(cards = cards.mapIndexed { i, c -> c.copy(rank = i + 1) }) else this

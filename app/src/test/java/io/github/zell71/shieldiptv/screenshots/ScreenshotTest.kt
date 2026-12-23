@@ -218,6 +218,18 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun moviesTop10() = shot("16-movies-top-10") {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            MediaBrowseContent(SampleMedia.movieDiscovery, onCountry = {}, onOpen = {})
+        }
+    }
+
+    @Test fun search() = shot("17-search") {
+        AppFrame(Destination.Search, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            io.github.zell71.shieldiptv.ui.search.SearchContent(SampleMedia.search, onQuery = {}, onChannel = {}, onOpen = {})
+        }
+    }
+
     @Test fun series() = shot("10-series") {
         AppFrame(Destination.Series, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             MediaBrowseContent(SampleMedia.seriesBrowse, onCountry = {}, onOpen = {})

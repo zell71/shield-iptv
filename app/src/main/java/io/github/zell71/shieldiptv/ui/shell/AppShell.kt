@@ -1,5 +1,6 @@
 package io.github.zell71.shieldiptv.ui.shell
 
+import io.github.zell71.shieldiptv.ui.search.SearchScreen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -80,6 +81,7 @@ fun AppShell() {
             Destination.Home -> HomeScreen(onFullScreen = { fullScreen = true })
             Destination.LiveTv -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = false)
             Destination.Favourites -> LiveTvScreen(onFullScreen = { fullScreen = true }, favouritesOnly = true)
+            Destination.Search -> SearchScreen(onOpen = { detail = it }, onFullScreen = { fullScreen = true })
             Destination.Settings -> SourcesScreen(startAdding = false)
             Destination.AddPlaylist -> SourcesScreen(startAdding = true)
             else -> ComingSoon(selected.label)

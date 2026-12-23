@@ -13,6 +13,9 @@ import io.github.zell71.shieldiptv.ui.media.MediaBrowseState
 import io.github.zell71.shieldiptv.ui.media.MediaRow
 import io.github.zell71.shieldiptv.ui.shell.PlaylistChoice
 import io.github.zell71.shieldiptv.ui.media.card
+import io.github.zell71.shieldiptv.ui.media.ranked
+import io.github.zell71.shieldiptv.ui.search.SearchChannel
+import io.github.zell71.shieldiptv.ui.search.SearchState
 
 /** Made-up movies and shows for the screenshots. No real titles or artwork. */
 object SampleMedia {
@@ -45,6 +48,31 @@ object SampleMedia {
             MediaRow("Recently added", movies("ra", 0).map { it.card() }),
             MediaRow("New Release", movies("nr", 5).map { it.card() }, "nr"),
         ),
+    )
+
+    /** Movies with the TMDB rows on, as they look once you've added your key. */
+    val movieDiscovery = MediaBrowseState(
+        heading = "Movies",
+        countries = listOf("EN", "AR", "FR", "Other"),
+        country = "EN",
+        rows = listOf(
+            MediaRow("Top 10 this week", movies("tt", 2).take(10).map { it.card() }).ranked(),
+            MediaRow("Popular", movies("po", 6).map { it.card() }),
+            MediaRow("Coming soon", movies("cs", 9).take(4).map { it.card() }),
+            MediaRow("New Release", movies("nr", 5).map { it.card() }, "nr"),
+        ),
+    )
+
+    val search = SearchState(
+        query = "night",
+        playlist = "Pulse",
+        channels = listOf(
+            SearchChannel("Night Owl TV", null, null),
+            SearchChannel("Nightline News", null, null),
+            SearchChannel("Night Sports", null, null),
+        ),
+        movies = movies("sm", 3).filter { it.title.contains("Night") || it.title.contains("Northbound") }.map { it.card() },
+        series = series("ss", 4).filter { it.title.startsWith("Night") }.map { it.card() },
     )
 
     val seriesBrowse = MediaBrowseState(
