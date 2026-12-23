@@ -98,7 +98,7 @@ class LiveSourceCheck {
         }
         xml.append("</tv>\n")
         File(dir, "sydney-sample-guide-epochms.xml").writeText(xml.toString())
-        println("LIVECHECK-FIXTURE-M3U-BEGIN"); println(out); println("LIVECHECK-FIXTURE-M3U-END")
+        out.lines().forEach { println("LIVECHECK-FIXTURE $it") }
     }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

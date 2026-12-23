@@ -1,0 +1,11 @@
+#EXTM3U url-tvg="https://i.mjh.nz/au/Sydney/epg.xml.gz"
+#EXTINF:-1 tvg-id="mjh-seven-syd" group-title="Sydney",Seven
+https://example.invalid/stream/seven.m3u8
+#EXTINF:-1 tvg-id="mjh-7two-syd" group-title="Sydney",7two
+https://example.invalid/stream/7two.m3u8
+#EXTINF:-1 tvg-id="mjh-channel-9-nsw" group-title="Sydney",Channel 9
+https://example.invalid/stream/channel-9.m3u8
+#EXTINF:-1 tvg-id="mjh-channel-9-newcastle" group-title="Sydney",Channel 9 (Newcastle)
+https://example.invalid/stream/channel-9-newcastle.m3u8
+#EXTINF:-1 tvg-id="mjh-abc-nsw" group-title="Sydney",ABC TV
+https://example.invalid/stream/abc.m3u8
