@@ -17,6 +17,23 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Cache Robolectric's Android jar
+        uses: actions/cache@v4
+        with:
+          path: ~/robolectric-sdk
+          key: robolectric-android-all-14-10818077-i7
+      - name: Download Robolectric's Android jar
+        run: |
+          JAR=android-all-instrumented-14-robolectric-10818077-i7.jar
+          PATH_IN_REPO=org/robolectric/android-all-instrumented/14-robolectric-10818077-i7/$JAR
+          mkdir -p ~/robolectric-sdk
+          if [ ! -s ~/robolectric-sdk/$JAR ]; then
+            for base in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+              curl -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o ~/robolectric-sdk/$JAR "$base/$PATH_IN_REPO" && break
+            done
+          fi
+          test -s ~/robolectric-sdk/$JAR
+          echo "ROBOLECTRIC_SDK_DIR=$HOME/robolectric-sdk" >> "$GITHUB_ENV"
       - name: Unit tests, screenshots and debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
