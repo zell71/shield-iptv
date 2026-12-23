@@ -6,7 +6,7 @@ It pairs a Plex-style home screen (Live now banner, Continue watching, favourite
 
 ## Status
 
-Planning. No code yet. The full plan is in [docs/PLAN.md](docs/PLAN.md).
+Phase 1: a basic Android TV app with tabs and placeholder home rows. The full plan is in [docs/PLAN.md](docs/PLAN.md), and build and install steps are in [docs/SETUP.md](docs/SETUP.md).
 
 ## Planned stack
 
