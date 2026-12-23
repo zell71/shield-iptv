@@ -36,13 +36,14 @@ private const val SAMPLE_NAME = "Sydney free-to-air (test)"
 private const val SAMPLE_PLAYLIST = "https://i.mjh.nz/au/Sydney/raw-tv.m3u8"
 private const val SAMPLE_GUIDE = "https://i.mjh.nz/au/Sydney/epg.xml.gz"
 
+/** Settings lists your playlists; Add playlist opens straight on the Xtream form. */
 @Composable
-fun SourcesScreen() {
+fun SourcesScreen(startAdding: Boolean = false) {
     val repo = LocalAppContainer.current.repository
     val scope = rememberCoroutineScope()
     val sources by repo.sources.collectAsState(initial = emptyList())
     val refreshing by repo.refreshing.collectAsState()
-    var mode by remember { mutableStateOf(Mode.List) }
+    var mode by remember(startAdding) { mutableStateOf(if (startAdding) Mode.AddXtream else Mode.List) }
     var chosen by remember { mutableStateOf<Long?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
 

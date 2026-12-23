@@ -16,17 +16,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.ui.common.ChannelLogo
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class HomeCard(
     val channel: MergedChannel,
@@ -35,35 +45,40 @@ data class HomeCard(
     val minutesLeft: Int?,
     val context: List<MergedChannel>,
     val index: Int,
+    val start: Long? = null,
+    val stop: Long? = null,
+    val description: String? = null,
 )
 
 data class HomeRow(val title: String, val cards: List<HomeCard>)
 
-data class HomeState(val banner: HomeCard?, val rows: List<HomeRow>, val emptyMessage: String?)
+data class HomeState(
+    val heroes: List<HomeCard>,
+    val heroIndex: Int,
+    val rows: List<HomeRow>,
+    val emptyMessage: String?,
+)
 
-/** Home: a Live now banner, then rows of channels built from what you watch and your favourites. */
+/** Home: a large Live now panel that cycles through picks, then rows of channel cards with logos. */
 @Composable
-fun HomeContent(state: HomeState, onWatch: (HomeCard) -> Unit) {
+fun HomeContent(state: HomeState, onWatch: (HomeCard) -> Unit, onNextHero: () -> Unit = {}) {
     if (state.emptyMessage != null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(state.emptyMessage, style = MaterialTheme.typography.titleMedium)
         }
         return
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        state.banner?.let { banner ->
-            item(key = "banner") { Banner(banner, onWatch) }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        state.heroes.getOrNull(state.heroIndex)?.let { hero ->
+            item(key = "hero") { Hero(hero, state.heroIndex, state.heroes.size, onWatch, onNextHero) }
         }
         state.rows.filter { it.cards.isNotEmpty() }.forEach { row ->
             item(key = "row-${row.title}") {
                 Column {
-                    Text(row.title, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(vertical = 6.dp),
-                    ) {
-                        items(row.cards, key = { "${row.title}-${it.channel.key}" }) { card -> ChannelCard(card, onWatch) }
+                    Text(row.title, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        items(row.cards, key = { "${row.title}-${it.channel.key}" }) { card -> LogoCard(card, onWatch) }
                     }
                 }
             }
@@ -72,51 +87,75 @@ fun HomeContent(state: HomeState, onWatch: (HomeCard) -> Unit) {
 }
 
 @Composable
-private fun Banner(card: HomeCard, onWatch: (HomeCard) -> Unit) {
+private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> Unit, onNext: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(
+    val time = SimpleDateFormat("h:mm a", Locale.getDefault())
+    Box(
         Modifier
             .fillMaxWidth()
-            .height(180.dp)
-            .background(colors.surface, RoundedCornerShape(16.dp))
-            .padding(28.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(330.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF5A2A2A), Color(0xFF2A2F4A), Color(0xFF14161C)))),
     ) {
-        Column(Modifier.weight(1f)) {
+        ChannelLogo(
+            card.channel.name,
+            card.channel.logoUrl,
+            Modifier.align(Alignment.CenterEnd).padding(end = 40.dp).size(width = 300.dp, height = 170.dp).clip(RoundedCornerShape(16.dp)),
+        )
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 36.dp, end = 380.dp)) {
             Text(
                 "Live now",
                 style = MaterialTheme.typography.labelLarge,
-                color = colors.onPrimary,
+                color = Color.White,
                 modifier = Modifier.background(colors.primary, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
             )
-            Spacer(Modifier.height(10.dp))
-            Text(card.programmeTitle ?: card.channel.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1)
-            val left = card.minutesLeft?.let { " · $it min left" } ?: ""
-            Text(card.channel.name + left, style = MaterialTheme.typography.bodyLarge)
-        }
-        Button(onClick = { onWatch(card) }) { Text("Watch live") }
-    }
-}
-
-@Composable
-private fun ChannelCard(card: HomeCard, onWatch: (HomeCard) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Card(onClick = { onWatch(card) }, modifier = Modifier.size(width = 240.dp, height = 120.dp)) {
-        Column(Modifier.fillMaxSize().padding(14.dp)) {
-            Text(card.channel.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
-                card.programmeTitle ?: "No guide information",
-                style = MaterialTheme.typography.bodySmall,
+                card.programmeTitle ?: card.channel.name,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.weight(1f))
-            card.progress?.let { p ->
-                Box(Modifier.fillMaxWidth().height(4.dp).background(colors.onSurface.copy(alpha = 0.2f), RoundedCornerShape(2.dp))) {
-                    Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).fillMaxHeight().background(colors.primary, RoundedCornerShape(2.dp)))
+            val times = if (card.start != null && card.stop != null) " · ${time.format(Date(card.start))} – ${time.format(Date(card.stop))}" else ""
+            val left = card.minutesLeft?.let { " · $it min left" } ?: ""
+            Text(card.channel.name + times + left, style = MaterialTheme.typography.titleMedium)
+            card.description?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { onWatch(card) }) { Text("▶  Watch live") }
+                if (count > 1) OutlinedButton(onClick = onNext) { Text("›") }
+            }
+        }
+        if (count > 1) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(count) { i ->
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(if (i == index) Color.White else Color(0x66FFFFFF)))
                 }
             }
         }
     }
 }
+
+@Composable
+private fun LogoCard(card: HomeCard, onWatch: (HomeCard) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(onClick = { onWatch(card) }, modifier = Modifier.size(width = 230.dp, height = 190.dp)) {
+        Column(Modifier.fillMaxSize()) {
+            ChannelLogo(card.channel.name, card.channel.logoUrl, Modifier.fillMaxWidth().height(110.dp))
+            card.progress?.let { p ->
+                Box(Modifier.fillMaxWidth().height(3.dp).background(colors.onSurface.copy(alpha = 0.2f))) {
+                    Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).fillMaxHeight().background(colors.primary))
+                }
+            }
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(card.programmeTitle ?: card.channel.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(card.channel.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = colors.onSurface.copy(alpha = 0.7f))
+            }
+        }
+    }
+}
+

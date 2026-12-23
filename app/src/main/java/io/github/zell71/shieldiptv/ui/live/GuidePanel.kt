@@ -20,15 +20,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.ui.common.ChannelLogo
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,100 +52,134 @@ data class NowPlayingModel(
     val nextTitle: String?,
 )
 
-private const val NAME_WIDTH = 180
+/** The show the guide is pointing at, shown large at the top. */
+data class FocusedShow(
+    val channelName: String,
+    val programme: GuideProgramme?,
+    val minutesLeft: Int?,
+)
 
-/**
- * The guide for one category: the live preview at the top, a time ruler, then a row per channel
- * with its programmes laid across the next two hours and a line at the current time.
- */
+private val timeFormat get() = SimpleDateFormat("h:mm a", Locale.getDefault())
+private const val LOGO_WIDTH = 120
+
+/** The top half: the focused show's details on the left, the live window on the right. */
 @Composable
-fun GuidePanel(
-    title: String,
+fun GuideHeader(
+    focused: FocusedShow?,
+    nowPlaying: NowPlayingModel?,
+    preview: @Composable () -> Unit,
+    onPreviewClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().height(220.dp)) {
+        Column(Modifier.weight(1f).padding(end = 24.dp)) {
+            val p = focused?.programme
+            Text(
+                p?.title ?: focused?.channelName ?: "Pick a show",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            p?.subtitle?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                focused?.channelName?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                if (p != null) {
+                    Text("${timeFormat.format(Date(p.start))} – ${timeFormat.format(Date(p.stop))}", style = MaterialTheme.typography.titleSmall)
+                    Text("${(p.stop - p.start) / 60_000}m", style = MaterialTheme.typography.titleSmall)
+                }
+                focused?.minutesLeft?.let {
+                    Text(
+                        "${it}m left",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        modifier = Modifier.background(Color(0xFF000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            p?.description?.let {
+                Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Surface(
+            onClick = onPreviewClick,
+            modifier = Modifier.width(390.dp).fillMaxHeight(),
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                if (nowPlaying != null) {
+                    preview()
+                    Text(
+                        "▶ ${nowPlaying.channelName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)
+                            .background(Color(0x99000000), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                } else {
+                    Text(
+                        "Pick a show that's on now to watch it here",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xCCFFFFFF),
+                        modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Time ruler and one row per channel. Every show is its own selectable block. */
+@Composable
+fun GuideGrid(
     rows: List<GuideRowModel>,
     windowStart: Long,
     windowEnd: Long,
     now: Long,
-    nowPlaying: NowPlayingModel?,
-    preview: @Composable () -> Unit,
-    onRowClick: (Int) -> Unit,
-    onRowLongClick: (Int) -> Unit,
-    onPreviewClick: () -> Unit,
-    onRefreshGuide: () -> Unit,
+    onShowFocus: (Int, GuideProgramme?) -> Unit,
+    onShowClick: (Int, GuideProgramme?) -> Unit,
+    onChannelLongClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                onClick = onPreviewClick,
-                modifier = Modifier.width(256.dp).height(144.dp),
-                shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-            ) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-                    if (nowPlaying != null) {
-                        preview()
-                    } else {
-                        Text(
-                            "Pick a channel to watch it here",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.align(Alignment.Center).padding(12.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(20.dp))
-            Column(Modifier.weight(1f)) {
-                if (nowPlaying != null) {
-                    Text("Now playing", style = MaterialTheme.typography.labelMedium)
-                    Text(nowPlaying.channelName, style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                    nowPlaying.programmeTitle?.let { t ->
-                        val left = nowPlaying.minutesLeft?.let { " · $it min left" } ?: ""
-                        Text(t + left, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                    }
-                    nowPlaying.nextTitle?.let { Text("Next: $it", style = MaterialTheme.typography.bodySmall, maxLines = 1) }
-                    Text(
-                        "Select the window, or the same channel again, for full screen",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
-                    Text("Hold OK on a channel to add it to Favourites", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            OutlinedButton(onClick = onRefreshGuide) { Text("Refresh guide") }
-        }
-        Spacer(Modifier.height(12.dp))
-        TimeRuler(windowStart, windowEnd, now)
+        TimeRuler(windowStart, windowEnd)
+        Spacer(Modifier.height(4.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(rows, key = { _, r -> r.channel.key }) { index, row ->
-                GuideRow(row, windowStart, windowEnd, now, onClick = { onRowClick(index) }, onLongClick = { onRowLongClick(index) })
+                GuideRow(
+                    row, windowStart, windowEnd, now,
+                    onFocus = { p -> onShowFocus(index, p) },
+                    onClick = { p -> onShowClick(index, p) },
+                    onChannelLongClick = { onChannelLongClick(index) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TimeRuler(from: Long, to: Long, now: Long) {
-    val format = SimpleDateFormat("h:mm a", Locale.getDefault())
-    Row(Modifier.fillMaxWidth().height(28.dp)) {
-        Spacer(Modifier.width(NAME_WIDTH.dp))
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun TimeRuler(from: Long, to: Long) {
+    Row(Modifier.fillMaxWidth().height(30.dp)) {
+        Box(
+            Modifier.width(LOGO_WIDTH.dp).fillMaxHeight().background(Color(0xFF0B0C10), RoundedCornerShape(4.dp)),
+            contentAlignment = Alignment.Center,
+        ) { Text("TODAY", style = MaterialTheme.typography.labelLarge) }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(start = 4.dp)) {
             val width = maxWidth
             var t = from
             while (t < to) {
-                Text(
-                    format.format(Date(t)),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.offset(x = width * GuideLayout.fraction(t, from, to) + 6.dp),
-                )
-                t += 30 * 60 * 1000L
+                val start = GuideLayout.fraction(t, from, to)
+                val end = GuideLayout.fraction(t + 30 * 60_000L, from, to)
+                Box(
+                    Modifier.offset(x = width * start).width(width * (end - start) - 4.dp).fillMaxHeight()
+                        .background(Color(0xFF0B0C10), RoundedCornerShape(4.dp))
+                        .padding(start = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) { Text(timeFormat.format(Date(t)), style = MaterialTheme.typography.labelLarge) }
+                t += 30 * 60_000L
             }
-            Box(
-                Modifier
-                    .offset(x = width * GuideLayout.fraction(now, from, to))
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary)
-            )
         }
     }
 }
@@ -151,65 +190,62 @@ private fun GuideRow(
     from: Long,
     to: Long,
     now: Long,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onFocus: (GuideProgramme?) -> Unit,
+    onClick: (GuideProgramme?) -> Unit,
+    onChannelLongClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = Modifier.fillMaxWidth().height(60.dp),
-        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-    ) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(NAME_WIDTH.dp).padding(horizontal = 12.dp)) {
-                Text(
-                    (if (row.favourite) "★ " else "") + row.channel.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (row.playing) Text("Playing", style = MaterialTheme.typography.labelSmall, color = colors.primary)
-            }
-            BoxWithConstraints(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
-                val width = maxWidth
-                val blocks = GuideLayout.blocks(row.programmes, from, to, now)
-                if (blocks.isEmpty()) {
-                    Text(
-                        "No guide information",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
-                    )
+    Row(Modifier.fillMaxWidth().height(64.dp)) {
+        Surface(
+            onClick = { onClick(null) },
+            onLongClick = onChannelLongClick,
+            modifier = Modifier.width(LOGO_WIDTH.dp).fillMaxHeight().onFocusChanged { if (it.isFocused) onFocus(null) },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
+        ) {
+            ChannelLogo(row.channel.name, row.channel.logoUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)))
+            if (row.favourite) Text("♥", color = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(start = 4.dp)) {
+            val width = maxWidth
+            val blocks = GuideLayout.blocks(row.programmes, from, to, now)
+            if (blocks.isEmpty()) {
+                Box(Modifier.fillMaxSize().background(colors.onSurface.copy(alpha = 0.06f), RoundedCornerShape(6.dp)).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+                    Text("No guide information", style = MaterialTheme.typography.bodySmall)
                 }
-                blocks.forEach { block ->
-                    Box(
-                        Modifier
-                            .offset(x = width * block.startFraction)
-                            .width(width * (block.endFraction - block.startFraction))
-                            .fillMaxHeight()
-                            .padding(horizontal = 2.dp)
-                            .background(
-                                if (block.isNow) colors.primary.copy(alpha = 0.28f) else colors.onSurface.copy(alpha = 0.08f),
-                                RoundedCornerShape(6.dp),
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Column {
-                            Text(block.programme.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            block.minutesLeft?.let {
-                                Text("$it min left", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        }
+            }
+            blocks.forEach { block ->
+                val p = block.programme
+                Surface(
+                    onClick = { onClick(p) },
+                    onLongClick = onChannelLongClick,
+                    modifier = Modifier
+                        .offset(x = width * block.startFraction)
+                        .width(width * (block.endFraction - block.startFraction) - 4.dp)
+                        .fillMaxHeight()
+                        .onFocusChanged { if (it.isFocused) onFocus(p) },
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
+                    colors = ClickableSurfaceDefaults.colors(
+                        containerColor = if (block.isNow) colors.primary.copy(alpha = 0.30f) else colors.onSurface.copy(alpha = 0.10f),
+                        focusedContainerColor = Color.White,
+                        focusedContentColor = Color.Black,
+                    ),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f),
+                ) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {
+                        Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val left = block.minutesLeft?.let { " · ${it}m left" } ?: ""
+                        Text(
+                            "${timeFormat.format(Date(p.start))} – ${timeFormat.format(Date(p.stop))}$left",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                Box(
-                    Modifier
-                        .offset(x = width * GuideLayout.fraction(now, from, to))
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .background(colors.primary)
-                )
             }
+            Box(
+                Modifier.offset(x = width * GuideLayout.fraction(now, from, to)).width(2.dp).fillMaxHeight().background(colors.primary)
+            )
         }
     }
 }

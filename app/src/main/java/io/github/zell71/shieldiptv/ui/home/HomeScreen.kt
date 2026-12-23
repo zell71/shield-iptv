@@ -2,9 +2,12 @@ package io.github.zell71.shieldiptv.ui.home
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import io.github.zell71.shieldiptv.LocalAppContainer
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
@@ -48,6 +51,7 @@ fun HomeScreen(onFullScreen: () -> Unit) {
         if (sourceId == null) flowOf(emptyList()) else repo.programmes(sourceId, guideIds, now - 6 * 3_600_000L, now + 6 * 3_600_000L)
     }.collectAsState(initial = emptyList())
 
+    var heroIndex by remember { mutableIntStateOf(0) }
     val state = buildHomeState(
         hasSource = sourceId != null,
         favourites = favourites,
@@ -55,13 +59,24 @@ fun HomeScreen(onFullScreen: () -> Unit) {
         most = most,
         programmes = programmes,
         now = now,
+        heroIndex = heroIndex,
     )
-    HomeContent(state) { card ->
-        if (sourceId != null) {
-            container.playback.play(sourceId, card.context, card.index)
-            onFullScreen()
+    LaunchedEffect(state.heroes.size) {
+        while (state.heroes.size > 1) {
+            kotlinx.coroutines.delay(10_000)
+            heroIndex = (heroIndex + 1) % state.heroes.size
         }
     }
+    HomeContent(
+        state,
+        onWatch = { card ->
+            if (sourceId != null) {
+                container.playback.play(sourceId, card.context, card.index)
+                onFullScreen()
+            }
+        },
+        onNextHero = { if (state.heroes.isNotEmpty()) heroIndex = (heroIndex + 1) % state.heroes.size },
+    )
 }
 
 /** Turns channels and the saved guide into the home screen's banner and rows. */
@@ -72,10 +87,11 @@ fun buildHomeState(
     most: List<MergedChannel>,
     programmes: List<GuideProgramme>,
     now: Long,
+    heroIndex: Int = 0,
 ): HomeState {
-    if (!hasSource) return HomeState(null, emptyList(), "Add a source in the Sources tab to get started.")
+    if (!hasSource) return HomeState(emptyList(), 0, emptyList(), "Add a playlist from the menu to get started.")
     if (favourites.isEmpty() && recent.isEmpty()) {
-        return HomeState(null, emptyList(), "Watch a few channels or add favourites, and your home rows will fill in here.")
+        return HomeState(emptyList(), 0, emptyList(), "Watch a few channels or add favourites, and your home will fill in here.")
     }
     val byGuide = programmes.groupBy { it.channelId }
     fun cards(list: List<MergedChannel>) = list.mapIndexed { i, c ->
@@ -87,18 +103,25 @@ fun buildHomeState(
             minutesLeft = current?.let { ((it.stop - now + 59_999) / 60_000).toInt() },
             context = list,
             index = i,
+            start = current?.start,
+            stop = current?.stop,
+            description = current?.description,
         )
     }
     val favouriteCards = cards(favourites)
     val recentCards = cards(recent)
     val mostCards = cards(most)
-    val banner = (favouriteCards + mostCards + recentCards).firstOrNull { it.programmeTitle != null }
-        ?: (favouriteCards + recentCards).firstOrNull()
+    val heroes = (favouriteCards + mostCards + recentCards)
+        .filter { it.programmeTitle != null }
+        .distinctBy { it.channel.key }
+        .take(6)
+        .ifEmpty { (favouriteCards + recentCards).take(1) }
     return HomeState(
-        banner = banner,
+        heroes = heroes,
+        heroIndex = if (heroes.isEmpty()) 0 else heroIndex % heroes.size,
         rows = listOf(
-            HomeRow("Continue watching", recentCards),
             HomeRow("Favourite channels", favouriteCards),
+            HomeRow("Continue watching", recentCards),
             HomeRow("Most watched", mostCards),
         ),
         emptyMessage = null,

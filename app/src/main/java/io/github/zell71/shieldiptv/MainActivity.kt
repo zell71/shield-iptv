@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
-import io.github.zell71.shieldiptv.ui.home.AppShell
+import io.github.zell71.shieldiptv.ui.shell.AppShell
 import io.github.zell71.shieldiptv.ui.theme.ShieldIptvTheme
 
 class MainActivity : ComponentActivity() {

@@ -17,19 +17,42 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.LocalAppContainer
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
+import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.data.toInfo
 import io.github.zell71.shieldiptv.domain.CategoryGrouping
 import io.github.zell71.shieldiptv.domain.ChannelMerging
+import io.github.zell71.shieldiptv.domain.CountryGroup
 import io.github.zell71.shieldiptv.domain.MergedChannel
 import io.github.zell71.shieldiptv.ui.common.VideoSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-private const val WINDOW_MS = 2 * 60 * 60 * 1000L
+const val GUIDE_WINDOW_MS = 2 * 60 * 60 * 1000L
+
+/** Tabs across the guide: the country picker, Favourites, then the chosen country's categories. */
+fun guideTabs(countries: List<CountryGroup>, country: String?, favouritesOnly: Boolean, showHidden: Boolean = false): List<GuideTab> {
+    if (favouritesOnly) return listOf(GuideTab(FAVOURITES_KEY, "Favourites"))
+    val group = countries.firstOrNull { it.code == country }
+    return buildList {
+        add(GuideTab(COUNTRY_KEY, "${country ?: "Country"} ▾"))
+        add(GuideTab(FAVOURITES_KEY, "Favourites"))
+        group?.categories?.filter { showHidden || !it.hidden }?.forEach { add(GuideTab(it.key, it.name)) }
+    }
+}
+
+fun focusedShow(rows: List<GuideRowModel>, rowIndex: Int, programme: GuideProgramme?, now: Long): FocusedShow? {
+    val row = rows.getOrNull(rowIndex) ?: rows.firstOrNull() ?: return null
+    val p = programme ?: GuideLayout.nowAndNext(row.programmes, now).first
+    return FocusedShow(
+        channelName = row.channel.name,
+        programme = p,
+        minutesLeft = p?.takeIf { it.start <= now && it.stop > now }?.let { ((it.stop - now + 59_999) / 60_000).toInt() },
+    )
+}
 
 @Composable
-fun LiveTvScreen(onFullScreen: () -> Unit) {
+fun LiveTvScreen(onFullScreen: () -> Unit, favouritesOnly: Boolean = false) {
     val container = LocalAppContainer.current
     val repo = container.repository
     val playback = container.playback
@@ -44,7 +67,7 @@ fun LiveTvScreen(onFullScreen: () -> Unit) {
         }
     }
     if (sources.isEmpty()) {
-        Message("Add a source in the Sources tab to see your channels.")
+        Message("Add a playlist from the menu to see your channels.")
         return
     }
 
@@ -64,23 +87,30 @@ fun LiveTvScreen(onFullScreen: () -> Unit) {
             categories = categoryRows.map { it.toInfo() },
             pinned = ui.pinnedCountries,
             hiddenKeys = prefRows.filter { it.hidden }.map { it.mergedKey }.toSet(),
-            showHidden = ui.showHidden,
+            showHidden = true,
         )
     }
 
-    var selectedKey by rememberSaveable(sourceId) { mutableStateOf<String?>(null) }
+    var chosenCountry by rememberSaveable(sourceId) { mutableStateOf<String?>(null) }
+    val country = chosenCountry ?: groups.firstOrNull()?.code
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    val tabs = guideTabs(groups, country, favouritesOnly, ui.showHidden)
+
+    var chosenKey by rememberSaveable(sourceId, favouritesOnly) { mutableStateOf<String?>(null) }
+    val selectedKey = chosenKey?.takeIf { k -> tabs.any { it.key == k } }
+        ?: if (favouritesOnly || favouriteRows.isNotEmpty()) FAVOURITES_KEY else tabs.getOrNull(2)?.key
     val selectedCategory = groups.flatMap { it.categories }.firstOrNull { it.key == selectedKey }
 
     val categoryChannelRows by remember(sourceId, selectedCategory?.key) {
         if (selectedCategory == null) flowOf(emptyList()) else repo.channels(sourceId, selectedCategory.categoryIds)
     }.collectAsState(initial = emptyList())
-    val channels: List<MergedChannel> = when {
-        selectedKey == FAVOURITES_KEY -> favouriteChannels
+    val channels: List<MergedChannel> = when (selectedKey) {
+        FAVOURITES_KEY -> favouriteChannels
         else -> remember(categoryChannelRows) { ChannelMerging.merge(categoryChannelRows.map { it.toInfo() }) }
     }
 
     val windowStart = GuideLayout.windowStart(now)
-    val windowEnd = windowStart + WINDOW_MS
+    val windowEnd = windowStart + GUIDE_WINDOW_MS
     val guideIds = channels.mapNotNull { it.guideId }.distinct() + listOfNotNull(playing?.channel?.guideId)
     val programmes by remember(sourceId, guideIds, windowStart) {
         repo.programmes(sourceId, guideIds, windowStart - 6 * 60 * 60 * 1000L, windowEnd + 6 * 60 * 60 * 1000L)
@@ -93,7 +123,7 @@ fun LiveTvScreen(onFullScreen: () -> Unit) {
             when {
                 refreshing -> "Loading channels from ${source.name}..."
                 source.lastError != null -> "${source.name}: ${source.lastError}"
-                else -> "No channels yet. Refresh ${source.name} in the Sources tab."
+                else -> "No channels yet. Refresh ${source.name} in Settings."
             }
         )
         return
@@ -109,51 +139,59 @@ fun LiveTvScreen(onFullScreen: () -> Unit) {
         )
     }
 
+    val rows = channels.map { c ->
+        GuideRowModel(
+            channel = c,
+            programmes = byGuideId[c.guideId].orEmpty(),
+            favourite = c.key in favouriteKeys,
+            playing = playing?.sourceId == sourceId && playing?.channel?.key == c.key,
+        )
+    }
+    var focusedRow by remember(selectedKey) { mutableStateOf(0) }
+    var focusedProgramme by remember(selectedKey) { mutableStateOf<GuideProgramme?>(null) }
+
     val state = LiveTvState(
         sources = sources.map { it.id to it.name },
         sourceId = sourceId,
-        groups = groups,
-        expandedCodes = ui.expandedGroups.filter { it.startsWith("$sourceId:") }.map { it.substringAfter(':') }.toSet(),
-        showHidden = ui.showHidden,
+        countries = groups,
+        country = country,
+        countryPickerOpen = pickerOpen,
+        tabs = tabs,
         selectedKey = selectedKey,
-        favouriteCount = favouriteRows.size,
-        title = when {
-            selectedKey == FAVOURITES_KEY -> "Favourites"
-            selectedCategory != null -> selectedCategory.name
-            else -> null
-        },
-        rows = channels.map { c ->
-            GuideRowModel(
-                channel = c,
-                programmes = byGuideId[c.guideId].orEmpty(),
-                favourite = c.key in favouriteKeys,
-                playing = playing?.sourceId == sourceId && playing?.channel?.key == c.key,
-            )
-        },
+        rows = rows,
         windowStart = windowStart,
         windowEnd = windowEnd,
         now = now,
         nowPlaying = nowPlaying,
+        focused = focusedShow(rows, focusedRow, focusedProgramme, now),
+        showHidden = ui.showHidden,
     )
+
+    fun playRow(index: Int) {
+        val channel = channels.getOrNull(index) ?: return
+        // The first press plays it in the live window; pressing the playing channel goes full screen.
+        if (playing?.sourceId == sourceId && playing?.channel?.key == channel.key) onFullScreen()
+        else playback.play(sourceId, channels, index)
+    }
 
     LiveTvContent(
         state = state,
         actions = LiveTvActions(
-            chooseSource = { chosenSourceId = it },
-            toggleShowHidden = { container.uiPrefs.setShowHidden(!ui.showHidden) },
-            toggleExpanded = { code -> container.uiPrefs.toggleExpanded("$sourceId:$code") },
+            chooseSource = { chosenSourceId = it; pickerOpen = false },
+            openCountryPicker = { pickerOpen = true },
+            closeCountryPicker = { pickerOpen = false },
+            chooseCountry = { chosenCountry = it; chosenKey = null; pickerOpen = false },
             togglePinned = { code -> container.uiPrefs.togglePinned(code) },
-            select = { selectedKey = it },
-            toggleHidden = { category -> scope.launch { repo.setHidden(sourceId, category.key, !category.hidden) } },
-            playRow = { index ->
-                channels.getOrNull(index)?.let { channel ->
-                    // The first press plays it in the preview window; pressing the playing channel goes full screen.
-                    if (playing?.sourceId == sourceId && playing?.channel?.key == channel.key) {
-                        onFullScreen()
-                    } else {
-                        playback.play(sourceId, channels, index)
-                    }
-                }
+            toggleShowHidden = { container.uiPrefs.setShowHidden(!ui.showHidden) },
+            selectTab = { chosenKey = it; pickerOpen = false },
+            toggleHiddenCategory = { key ->
+                val cat = groups.flatMap { it.categories }.firstOrNull { it.key == key }
+                if (cat != null) scope.launch { repo.setHidden(sourceId, cat.key, !cat.hidden) }
+            },
+            focusShow = { index, p -> focusedRow = index; focusedProgramme = p },
+            clickShow = { index, p ->
+                // A show that's on now (or the logo) plays; a later show just stays selected for now.
+                if (p == null || (p.start <= now && p.stop > now)) playRow(index)
             },
             toggleFavourite = { index ->
                 channels.getOrNull(index)?.let { channel ->

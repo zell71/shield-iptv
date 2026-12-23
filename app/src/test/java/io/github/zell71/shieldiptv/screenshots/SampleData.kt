@@ -26,6 +26,15 @@ object SampleData {
         "The Amazing Race", "Gardening Australia", "Hot Seat",
     )
 
+    private val blurbs = listOf(
+        "The day's main stories from around Sydney and the rest of the country, with sport and weather.",
+        "Four contestants answer quick-fire questions to stay on the bridge and build the prize fund.",
+        "A couple looking for a quiet life search three country homes on a fixed budget.",
+        "Drivers haul heavy loads across the outback, racing the weather and the clock.",
+        "Teams race across three continents, with a new challenge at every stop.",
+        "Practical tips for the summer garden, from watering to growing tomatoes in pots.",
+    )
+
     val channels: List<MergedChannel> = ChannelMerging.merge(
         sydney.mapIndexed { i, name -> ChannelInfo("s$i", name, name, emptyList(), null, "g$i", i, null, guideId = "g$i") }
     )
@@ -45,7 +54,8 @@ object SampleData {
         var n = 0
         while (start < windowStart + 3 * 60 * MIN) {
             val length = listOf(30, 60, 45, 90, 30)[(i + n) % 5] * MIN
-            out += GuideProgramme(c.guideId!!, start, start + length, titles[(i * 3 + n) % titles.size], null, null)
+            out += GuideProgramme(c.guideId!!, start, start + length, titles[(i * 3 + n) % titles.size],
+                if (n % 2 == 0) "Season ${2 + i % 5}, episode ${3 + n}" else null, blurbs[(i + n) % blurbs.size])
             start += length
             n++
         }

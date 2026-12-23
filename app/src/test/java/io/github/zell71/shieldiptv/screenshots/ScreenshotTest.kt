@@ -10,17 +10,21 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.domain.ChannelVersion
 import io.github.zell71.shieldiptv.ui.home.HomeContent
-import io.github.zell71.shieldiptv.ui.home.TabbedFrame
 import io.github.zell71.shieldiptv.ui.home.buildHomeState
 import io.github.zell71.shieldiptv.ui.live.FAVOURITES_KEY
+import io.github.zell71.shieldiptv.ui.live.GUIDE_WINDOW_MS
 import io.github.zell71.shieldiptv.ui.live.GuideRowModel
 import io.github.zell71.shieldiptv.ui.live.LiveTvActions
 import io.github.zell71.shieldiptv.ui.live.LiveTvContent
 import io.github.zell71.shieldiptv.ui.live.LiveTvState
 import io.github.zell71.shieldiptv.ui.live.NowPlayingModel
+import io.github.zell71.shieldiptv.ui.live.focusedShow
+import io.github.zell71.shieldiptv.ui.live.guideTabs
 import io.github.zell71.shieldiptv.ui.player.FakeVideo
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlay
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlayState
+import io.github.zell71.shieldiptv.ui.shell.AppFrame
+import io.github.zell71.shieldiptv.ui.shell.Destination
 import io.github.zell71.shieldiptv.ui.theme.ShieldIptvTheme
 import java.util.TimeZone
 import org.junit.Before
@@ -39,7 +43,7 @@ class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
     private val windowStart = GuideLayout.windowStart(SampleData.NOW)
-    private val windowEnd = windowStart + 2 * 60 * 60 * 1000L
+    private val windowEnd = windowStart + GUIDE_WINDOW_MS
     private val programmes = SampleData.programmes(windowStart)
     private val byGuide = programmes.groupBy { it.channelId }
 
@@ -52,13 +56,35 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("build/screenshots/$name.png")
     }
 
+    private fun guideState(selectedKey: String, country: String?, pickerOpen: Boolean, favourites: Boolean, playing: Boolean): LiveTvState {
+        val c = SampleData.channels
+        val rows = c.take(7).map { ch ->
+            GuideRowModel(ch, byGuide[ch.guideId].orEmpty(), favourite = favourites, playing = playing && ch == c[2])
+        }
+        return LiveTvState(
+            sources = listOf(1L to "Sydney free-to-air (test)"),
+            sourceId = 1L,
+            countries = SampleData.groups,
+            country = country,
+            countryPickerOpen = pickerOpen,
+            tabs = guideTabs(SampleData.groups, country, favouritesOnly = false),
+            selectedKey = selectedKey,
+            rows = rows,
+            windowStart = windowStart,
+            windowEnd = windowEnd,
+            now = SampleData.NOW,
+            nowPlaying = if (playing) NowPlayingModel("7mate", "Bridge Of Lies", 22, "Outback Truckers") else null,
+            focused = focusedShow(rows, 1, null, SampleData.NOW),
+        )
+    }
+
     @Test fun home() = shot("1-home") {
         val c = SampleData.channels
-        TabbedFrame(selected = 0, onSelect = {}) {
+        AppFrame(Destination.Home, onSelect = {}, clockOverride = SampleData.NOW) {
             HomeContent(
                 buildHomeState(
                     hasSource = true,
-                    favourites = listOf(c[0], c[4], c[8], c[10]),
+                    favourites = listOf(c[0], c[4], c[8], c[10], c[2], c[6]),
                     recent = listOf(c[2], c[0], c[6], c[9]),
                     most = listOf(c[0], c[2], c[4], c[11], c[7]),
                     programmes = programmes,
@@ -70,52 +96,20 @@ class ScreenshotTest {
     }
 
     @Test fun guideWithPreview() = shot("2-guide") {
-        val c = SampleData.channels
-        TabbedFrame(selected = 1, onSelect = {}) {
+        AppFrame(Destination.LiveTv, onSelect = {}, clockOverride = SampleData.NOW) {
             LiveTvContent(
-                state = LiveTvState(
-                    sources = listOf(1L to "Sydney free-to-air (test)"),
-                    sourceId = 1L,
-                    groups = SampleData.groups,
-                    expandedCodes = emptySet(),
-                    showHidden = false,
-                    selectedKey = FAVOURITES_KEY,
-                    favouriteCount = 6,
-                    title = "Favourites",
-                    rows = c.take(8).map { ch ->
-                        GuideRowModel(ch, byGuide[ch.guideId].orEmpty(), favourite = true, playing = ch == c[2])
-                    },
-                    windowStart = windowStart,
-                    windowEnd = windowEnd,
-                    now = SampleData.NOW,
-                    nowPlaying = NowPlayingModel("7mate", "Bridge Of Lies", 22, "Outback Truckers"),
-                ),
+                state = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true),
                 actions = LiveTvActions(),
                 preview = { FakeVideo("7mate") },
             )
         }
     }
 
-    @Test fun categoryGroups() = shot("3-category-groups") {
-        val c = SampleData.channels
+    @Test fun countryPicker() = shot("3-category-groups") {
         val uk = SampleData.groups.first()
-        TabbedFrame(selected = 1, onSelect = {}) {
+        AppFrame(Destination.LiveTv, onSelect = {}, clockOverride = SampleData.NOW) {
             LiveTvContent(
-                state = LiveTvState(
-                    sources = listOf(1L to "Sample Xtream"),
-                    sourceId = 1L,
-                    groups = SampleData.groups,
-                    expandedCodes = setOf("UK"),
-                    showHidden = false,
-                    selectedKey = uk.categories.first().key,
-                    favouriteCount = 6,
-                    title = uk.categories.first().name,
-                    rows = c.take(8).map { ch -> GuideRowModel(ch, byGuide[ch.guideId].orEmpty(), favourite = false, playing = false) },
-                    windowStart = windowStart,
-                    windowEnd = windowEnd,
-                    now = SampleData.NOW,
-                    nowPlaying = null,
-                ),
+                state = guideState(uk.categories.first().key, "UK", pickerOpen = true, favourites = false, playing = false),
                 actions = LiveTvActions(),
                 preview = {},
             )
