@@ -31,6 +31,11 @@ import kotlinx.coroutines.launch
 
 private enum class Mode { List, AddXtream, AddM3u }
 
+// A free, no-login free-to-air list for testing. Only added when you press its button.
+private const val SAMPLE_NAME = "Sydney free-to-air (test)"
+private const val SAMPLE_PLAYLIST = "https://i.mjh.nz/au/Sydney/raw-tv.m3u8"
+private const val SAMPLE_GUIDE = "https://i.mjh.nz/au/Sydney/epg.xml.gz"
+
 @Composable
 fun SourcesScreen() {
     val repo = LocalAppContainer.current.repository
@@ -67,6 +72,12 @@ fun SourcesScreen() {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Button(onClick = { mode = Mode.AddXtream }) { Text("Add Xtream login") }
                 Button(onClick = { mode = Mode.AddM3u }) { Text("Add M3U playlist") }
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val id = repo.addM3u(SAMPLE_NAME, SAMPLE_PLAYLIST, SAMPLE_GUIDE)
+                        repo.refresh(id)
+                    }
+                }) { Text("Add free Sydney test list") }
                 OutlinedButton(onClick = { scope.launch { repo.refreshAll(force = true) } }) {
                     Text(if (refreshing) "Refreshing..." else "Refresh all")
                 }

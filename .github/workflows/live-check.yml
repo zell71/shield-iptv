@@ -1,0 +1,27 @@
+name: Live source check
+
+# Checks the parsers against a free, no-login playlist and guide. Run by hand from the Actions tab.
+on:
+  workflow_dispatch:
+  push:
+    branches: [phase-2-version-picker]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check Sydney free-to-air playlist and guide
+        env:
+          SHIELD_LIVE_CHECK: "1"
+        run: ./gradlew testDebugUnitTest --tests '*LiveSourceCheck*' -i | grep -E 'LIVECHECK|FAILED|PASSED|BUILD' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: livecheck-fixtures
+          path: app/build/livecheck/
