@@ -34,7 +34,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Renders the main screens at TV size (1920 x 1080) with sample data. Saved under app/build/screenshots. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi")
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi", application = android.app.Application::class)
 class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
