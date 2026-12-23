@@ -71,7 +71,7 @@ object SampleMedia {
             SearchChannel("Nightline News", null, null),
             SearchChannel("Night Sports", null, null),
         ),
-        movies = movies("sm", 3).filter { it.title.contains("Night") || it.title.contains("Northbound") }.map { it.card() },
+        movies = movies("sm", 3).filter { it.title.contains("Night") }.map { it.card() },
         series = series("ss", 4).filter { it.title.startsWith("Night") }.map { it.card() },
     )
 
