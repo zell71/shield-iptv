@@ -89,7 +89,7 @@ fun ReminderCard(reminder: ReminderEntity, now: Long, onWatch: () -> Unit, onDis
     val minutes = ((reminder.start - now + 59_999) / 60_000).toInt()
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.BottomEnd) {
         Column(
-            Modifier.width(460.dp).background(Color(0xF2202228), RoundedCornerShape(16.dp)).padding(20.dp),
+            Modifier.width(460.dp).background(Color(0xFF202228), RoundedCornerShape(16.dp)).padding(20.dp),
         ) {
             Text(
                 if (minutes > 0) "Starting in $minutes min" else "Starting now",

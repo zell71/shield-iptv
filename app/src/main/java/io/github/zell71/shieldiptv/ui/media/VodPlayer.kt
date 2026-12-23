@@ -201,7 +201,7 @@ fun BoxScope.VodOverlay(state: VodOverlayState) {
                 style = MaterialTheme.typography.titleSmall, color = Color.White,
             )
             Text(
-                listOfNotNull(state.nextLabel, "OK pause · ◀ 10s · 30s ▶", if (state.replay) "Back to live TV" else null).joinToString("     "),
+                listOfNotNull(state.nextLabel, "OK pause · ◀ 10s · 30s ▶", if (state.replay) "Back: live TV" else null).joinToString("     "),
                 style = MaterialTheme.typography.titleSmall, color = Color(0xCCFFFFFF),
             )
         }
