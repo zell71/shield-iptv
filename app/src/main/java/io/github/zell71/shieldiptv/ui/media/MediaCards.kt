@@ -53,8 +53,8 @@ fun MediaPicture(title: String, url: String?, modifier: Modifier = Modifier, cro
 
 @Composable
 fun PosterCard(card: MediaCard, onClick: () -> Unit) {
-    Column(Modifier.width(150.dp)) {
-        Card(onClick = onClick, modifier = Modifier.size(150.dp, 225.dp), shape = CardDefaults.shape(RoundedCornerShape(10.dp))) {
+    Column(Modifier.width(120.dp)) {
+        Card(onClick = onClick, modifier = Modifier.size(120.dp, 180.dp), shape = CardDefaults.shape(RoundedCornerShape(10.dp))) {
             Box(Modifier.fillMaxSize()) {
                 MediaPicture(card.title, card.posterUrl, Modifier.fillMaxSize())
                 card.progress?.let { p ->

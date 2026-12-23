@@ -79,16 +79,18 @@ fun MediaDetailContent(state: MediaDetailState, actions: MediaDetailActions) {
             )
         }
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.padding(28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                MediaPicture(state.title, state.posterUrl, Modifier.size(200.dp, 300.dp).clip(RoundedCornerShape(12.dp)))
+            val compact = state.seasons.isNotEmpty()
+            Row(Modifier.padding(horizontal = 28.dp, vertical = if (compact) 12.dp else 28.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                MediaPicture(state.title, state.posterUrl,
+                    Modifier.size(if (compact) 120.dp else 180.dp, if (compact) 180.dp else 270.dp).clip(RoundedCornerShape(12.dp)))
                 Column(Modifier.weight(1f)) {
-                    Text(state.title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2,
+                    Text(state.title, style = if (state.seasons.isNotEmpty()) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(6.dp))
                     Text(state.meta, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
                     Text(state.plot ?: if (state.loading) "Loading details..." else "No description from your provider.",
-                        style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge, maxLines = if (state.seasons.isNotEmpty()) 2 else 4, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(820.dp))
                     state.credits?.let {
                         Spacer(Modifier.height(8.dp))
@@ -123,7 +125,7 @@ fun MediaDetailContent(state: MediaDetailState, actions: MediaDetailActions) {
                         ListItem(
                             selected = false,
                             onClick = { actions.playEpisode(e.id) },
-                            leadingContent = { StillPicture(e.title, e.imageUrl, e.progress, Modifier.size(160.dp, 90.dp)) },
+                            leadingContent = { StillPicture(e.title, e.imageUrl, e.progress, Modifier.size(128.dp, 72.dp)) },
                             overlineContent = { Text(listOfNotNull(e.label, e.length).joinToString(" · ")) },
                             headlineContent = { Text(e.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = e.plot?.let { p -> { Text(p, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
