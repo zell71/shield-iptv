@@ -78,6 +78,7 @@ data class ChannelInfo(
     val epgChannelId: String?,
     val sortOrder: Int,
     val directUrl: String?,
+    val guideId: String? = null,
 )
 
 /** One quality version of a channel. */
@@ -103,6 +104,7 @@ data class MergedChannel(
     val logoUrl: String?,
     val epgChannelId: String?,
     val variants: List<ChannelVariant>,
+    val guideId: String? = null,
 )
 
 object ChannelMerging {
@@ -120,6 +122,7 @@ object ChannelMerging {
                     countryCode = NameParser.parse(first.name).countryCode,
                     logoUrl = items.firstNotNullOfOrNull { it.logoUrl },
                     epgChannelId = items.firstNotNullOfOrNull { it.epgChannelId },
+                    guideId = items.firstNotNullOfOrNull { it.guideId },
                     variants = items.mapIndexed { index, it ->
                         ChannelVariant(
                             streamId = it.streamId,

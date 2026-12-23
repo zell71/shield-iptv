@@ -70,6 +70,9 @@ abstract class ChannelDao {
     @Query("DELETE FROM category_prefs WHERE sourceId = :sourceId")
     abstract suspend fun deletePrefs(sourceId: Long)
 
+    @Query("SELECT * FROM channels WHERE sourceId = :sourceId")
+    abstract suspend fun allChannels(sourceId: Long): List<ChannelEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertCategories(items: List<CategoryEntity>)
 
@@ -91,4 +94,75 @@ abstract class ChannelDao {
         deleteCategories(sourceId)
         deletePrefs(sourceId)
     }
+}
+
+@Dao
+abstract class GuideDao {
+    @Query(
+        "SELECT * FROM programmes WHERE sourceId = :sourceId AND channelId IN (:channelIds) " +
+            "AND stop > :from AND start < :to ORDER BY start"
+    )
+    abstract fun observeProgrammes(sourceId: Long, channelIds: List<String>, from: Long, to: Long): Flow<List<ProgrammeEntity>>
+
+    @Query("DELETE FROM programmes WHERE sourceId = :sourceId")
+    abstract suspend fun deleteProgrammes(sourceId: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertProgrammeChunk(items: List<ProgrammeEntity>)
+
+    @Query("DELETE FROM programmes WHERE sourceId = :sourceId AND stop < :before")
+    abstract suspend fun trimProgrammes(sourceId: Long, before: Long)
+
+    @Query("SELECT MAX(stop) FROM programmes WHERE sourceId = :sourceId")
+    abstract suspend fun latestStop(sourceId: Long): Long?
+
+    /** Merges a new download into the saved guide: same channel and start time are updated, the rest added. */
+    @Transaction
+    open suspend fun mergeProgrammes(sourceId: Long, items: List<ProgrammeEntity>, keepAfter: Long) {
+        items.chunked(500).forEach { upsertProgrammeChunk(it) }
+        trimProgrammes(sourceId, keepAfter)
+    }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun upsertGuideChannels(items: List<GuideChannelEntity>)
+
+    @Query("SELECT * FROM guide_channels WHERE sourceId = :sourceId")
+    abstract suspend fun guideChannels(sourceId: Long): List<GuideChannelEntity>
+
+    @Query("DELETE FROM guide_channels WHERE sourceId = :sourceId")
+    abstract suspend fun deleteGuideChannels(sourceId: Long)
+
+    @Query("SELECT * FROM favourites WHERE sourceId = :sourceId ORDER BY addedAt")
+    abstract fun observeFavourites(sourceId: Long): Flow<List<FavouriteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun addFavourite(favourite: FavouriteEntity)
+
+    @Query("DELETE FROM favourites WHERE sourceId = :sourceId AND channelKey = :channelKey")
+    abstract suspend fun removeFavourite(sourceId: Long, channelKey: String)
+
+    @Query("DELETE FROM favourites WHERE sourceId = :sourceId")
+    abstract suspend fun deleteFavourites(sourceId: Long)
+
+    @Query(
+        "SELECT ch.* FROM channels ch INNER JOIN favourites f " +
+            "ON f.sourceId = ch.sourceId AND f.channelKey = lower(ch.baseName) " +
+            "WHERE ch.sourceId = :sourceId ORDER BY f.addedAt, ch.sortOrder"
+    )
+    abstract fun observeFavouriteChannels(sourceId: Long): Flow<List<ChannelEntity>>
+
+    @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND lower(baseName) IN (:keys) ORDER BY sortOrder")
+    abstract suspend fun channelsByKeys(sourceId: Long, keys: List<String>): List<ChannelEntity>
+
+    @Insert
+    abstract suspend fun insertWatch(event: WatchEventEntity)
+
+    @Query("SELECT * FROM watch_events WHERE sourceId = :sourceId AND startedAt > :since ORDER BY startedAt DESC")
+    abstract fun observeWatch(sourceId: Long, since: Long): Flow<List<WatchEventEntity>>
+
+    @Query("DELETE FROM watch_events WHERE startedAt < :before")
+    abstract suspend fun trimWatch(before: Long)
+
+    @Query("DELETE FROM watch_events WHERE sourceId = :sourceId")
+    abstract suspend fun deleteWatch(sourceId: Long)
 }

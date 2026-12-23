@@ -31,6 +31,13 @@ object XtreamUrls {
             .apply { if (action != null) addQueryParameter("action", action) }
             .build()
 
+    fun guide(login: XtreamLogin): HttpUrl =
+        base(login.serverUrl).newBuilder()
+            .addPathSegment("xmltv.php")
+            .addQueryParameter("username", login.username)
+            .addQueryParameter("password", login.password)
+            .build()
+
     fun live(login: XtreamLogin, streamId: String, extension: String): String =
         base(login.serverUrl).newBuilder()
             .addPathSegment("live")

@@ -5,18 +5,22 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.room.Room
 import io.github.zell71.shieldiptv.data.SourceRepository
 import io.github.zell71.shieldiptv.data.db.AppDatabase
+import io.github.zell71.shieldiptv.data.guide.GuideClient
 import io.github.zell71.shieldiptv.data.prefs.UiPrefs
 import io.github.zell71.shieldiptv.data.remote.M3uClient
 import io.github.zell71.shieldiptv.data.remote.XtreamClient
 import io.github.zell71.shieldiptv.data.secure.SecretStore
+import io.github.zell71.shieldiptv.ui.player.PlaybackController
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 
-const val USER_AGENT = "ShieldIPTV/0.2 (Android TV)"
+const val USER_AGENT = "ShieldIPTV/0.3 (Android TV)"
 
 /** Hand-wired app objects. Small enough that a DI library isn't worth it yet. */
 class AppContainer(context: Context) {
@@ -26,17 +30,23 @@ class AppContainer(context: Context) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .followRedirects(true)
+        // The cache lets an unchanged guide come back as "not modified" instead of downloading again.
+        .cache(Cache(File(context.cacheDir, "http"), 200L * 1024 * 1024))
         .addInterceptor { chain ->
             chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
         }
         .build()
 
-    private val db = Room.databaseBuilder(context, AppDatabase::class.java, "shield-iptv.db").build()
+    // Not released yet, so a schema change simply starts the database fresh.
+    private val db = Room.databaseBuilder(context, AppDatabase::class.java, "shield-iptv.db")
+        .fallbackToDestructiveMigration(true)
+        .build()
 
     val uiPrefs = UiPrefs(context)
-    val repository = SourceRepository(db, SecretStore(context), XtreamClient(http), M3uClient(http))
+    val repository = SourceRepository(db, SecretStore(context), XtreamClient(http), M3uClient(http), GuideClient(http))
+    val playback = PlaybackController(context.applicationContext, repository, uiPrefs, appScope)
 
-    /** Runs on every launch: refreshes sources in the background while the app shows saved data. */
+    /** Runs on every launch: refreshes playlists, and any guide that's running low, in the background. */
     fun refreshOnLaunch() {
         appScope.launch { repository.refreshAll(force = false) }
     }

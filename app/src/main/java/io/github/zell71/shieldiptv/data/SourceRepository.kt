@@ -4,7 +4,16 @@ import io.github.zell71.shieldiptv.data.db.AppDatabase
 import io.github.zell71.shieldiptv.data.db.CategoryEntity
 import io.github.zell71.shieldiptv.data.db.CategoryPrefEntity
 import io.github.zell71.shieldiptv.data.db.ChannelEntity
+import io.github.zell71.shieldiptv.data.db.FavouriteEntity
+import io.github.zell71.shieldiptv.data.db.GuideChannelEntity
+import io.github.zell71.shieldiptv.data.db.ProgrammeEntity
 import io.github.zell71.shieldiptv.data.db.SourceEntity
+import io.github.zell71.shieldiptv.data.db.WatchEventEntity
+import io.github.zell71.shieldiptv.data.guide.GuideChannel
+import io.github.zell71.shieldiptv.data.guide.GuideClient
+import io.github.zell71.shieldiptv.data.guide.GuideMatcher
+import io.github.zell71.shieldiptv.data.guide.GuidePolicy
+import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.data.remote.M3uClient
 import io.github.zell71.shieldiptv.data.remote.SourceException
 import io.github.zell71.shieldiptv.data.remote.XtreamClient
@@ -14,16 +23,19 @@ import io.github.zell71.shieldiptv.data.secure.SecretStore
 import io.github.zell71.shieldiptv.data.secure.SourceSecrets
 import io.github.zell71.shieldiptv.domain.CategoryInfo
 import io.github.zell71.shieldiptv.domain.ChannelInfo
+import io.github.zell71.shieldiptv.domain.ChannelMerging
 import io.github.zell71.shieldiptv.domain.ChannelVariant
 import io.github.zell71.shieldiptv.domain.ChannelVersion
 import io.github.zell71.shieldiptv.domain.MergedChannel
 import io.github.zell71.shieldiptv.domain.NameParser
+import io.github.zell71.shieldiptv.domain.WatchEvent
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -32,8 +44,10 @@ class SourceRepository(
     private val secrets: SecretStore,
     private val xtream: XtreamClient,
     private val m3u: M3uClient,
+    private val guideClient: GuideClient,
 ) {
     private val refreshLock = Mutex()
+    private val guideLock = Mutex()
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
@@ -42,6 +56,39 @@ class SourceRepository(
     fun categories(sourceId: Long) = db.channels().observeCategories(sourceId)
     fun channels(sourceId: Long, categoryIds: List<String>) = db.channels().observeChannels(sourceId, categoryIds)
     fun categoryPrefs(sourceId: Long) = db.channels().observePrefs(sourceId)
+
+    fun programmes(sourceId: Long, guideIds: List<String>, from: Long, to: Long): Flow<List<GuideProgramme>> =
+        db.guide().observeProgrammes(sourceId, guideIds.take(900), from, to).map { rows -> rows.map { it.toGuide() } }
+
+    fun favourites(sourceId: Long) = db.guide().observeFavourites(sourceId)
+
+    fun favouriteChannels(sourceId: Long): Flow<List<MergedChannel>> =
+        db.guide().observeFavouriteChannels(sourceId).map { rows -> ChannelMerging.merge(rows.map { it.toInfo() }) }
+
+    fun watchHistory(sourceId: Long, since: Long): Flow<List<WatchEvent>> =
+        db.guide().observeWatch(sourceId, since).map { rows -> rows.map { WatchEvent(it.channelKey, it.startedAt, it.endedAt) } }
+
+    /** Merged channels for the given keys (tidied names in lower case), in the order of the keys. */
+    suspend fun channelsByKeys(sourceId: Long, keys: List<String>): List<MergedChannel> {
+        if (keys.isEmpty()) return emptyList()
+        val merged = ChannelMerging.merge(db.guide().channelsByKeys(sourceId, keys).map { it.toInfo() })
+        val byKey = merged.associateBy { it.key }
+        return keys.mapNotNull { byKey[it] }
+    }
+
+    suspend fun toggleFavourite(sourceId: Long, channel: MergedChannel, isFavourite: Boolean) {
+        if (isFavourite) {
+            db.guide().removeFavourite(sourceId, channel.key)
+        } else {
+            db.guide().addFavourite(FavouriteEntity(sourceId, channel.key, channel.name, System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun logWatch(sourceId: Long, channel: MergedChannel, startedAt: Long, endedAt: Long) {
+        if (endedAt - startedAt < 30_000) return
+        db.guide().insertWatch(WatchEventEntity(0, sourceId, channel.key, channel.name, startedAt, endedAt))
+        db.guide().trimWatch(endedAt - 90L * 24 * 60 * 60 * 1000)
+    }
 
     /**
      * All versions of a channel in this source, from every category, for the player's version list.
@@ -83,35 +130,90 @@ class SourceRepository(
 
     suspend fun remove(sourceId: Long) {
         db.channels().deleteSourceData(sourceId)
+        db.guide().deleteProgrammes(sourceId)
+        db.guide().deleteGuideChannels(sourceId)
+        db.guide().deleteFavourites(sourceId)
+        db.guide().deleteWatch(sourceId)
         db.sources().delete(sourceId)
         secrets.remove(sourceId)
     }
 
-    /** Refreshes every source. Skips one refreshed in the last few minutes unless forced. */
+    /** On launch: refresh each playlist (unless done in the last few minutes), then each guide that's running low. */
     suspend fun refreshAll(force: Boolean = false) {
         db.sources().getAll().forEach { refresh(it.id, force) }
+        refreshAllGuides(force = false)
     }
 
+    /** One guide at a time, each only if it's running low, unless forced. */
+    suspend fun refreshAllGuides(force: Boolean) {
+        db.sources().getAll().forEach { refreshGuide(it.id, force) }
+    }
+
+    /** Refreshes one playlist's categories and channels. The saved guide is kept and re-matched. */
     suspend fun refresh(sourceId: Long, force: Boolean = true) = refreshLock.withLock {
         val source = db.sources().get(sourceId) ?: return@withLock
         val last = source.lastRefreshedAt
         if (!force && last != null && System.currentTimeMillis() - last < MIN_REFRESH_GAP_MS) return@withLock
         _refreshing.value = true
         try {
-            val stored = secrets.get(sourceId) ?: throw SourceException("The saved login couldn't be read. Remove and add this source again.")
+            val stored = secrets.get(sourceId)
+                ?: throw SourceException("The saved login couldn't be read. Remove and add this source again.")
             val (categories, channels) = when (source.type) {
                 SourceEntity.TYPE_XTREAM -> loadXtream(sourceId, stored)
                 else -> loadM3u(sourceId, stored)
             }
-            db.channels().replaceAll(sourceId, categories, channels)
+            val guideChannels = db.guide().guideChannels(sourceId).map {
+                GuideChannel(it.id, it.displayNames.split('\n').filter { n -> n.isNotBlank() }, null)
+            }
+            db.channels().replaceAll(sourceId, categories, withGuideIds(channels, guideChannels))
+            val fresh = db.sources().get(sourceId) ?: source
             db.sources().update(
-                source.copy(lastRefreshedAt = System.currentTimeMillis(), lastError = null, channelCount = channels.size)
+                fresh.copy(lastRefreshedAt = System.currentTimeMillis(), lastError = null, channelCount = channels.size)
             )
         } catch (e: Exception) {
-            db.sources().update(source.copy(lastError = safeMessage(e)))
+            val fresh = db.sources().get(sourceId) ?: source
+            db.sources().update(fresh.copy(lastError = safeMessage(e)))
         } finally {
             _refreshing.value = false
         }
+        Unit
+    }
+
+    /**
+     * Fetches a source's guide if it has less than a day left (or when forced) and merges it into the
+     * saved guide. An empty, failed or broken download changes nothing except the error note.
+     */
+    suspend fun refreshGuide(sourceId: Long, force: Boolean) = guideLock.withLock {
+        val source = db.sources().get(sourceId) ?: return@withLock
+        val now = System.currentTimeMillis()
+        if (!GuidePolicy.shouldFetch(source.guideCoversUntil, source.guideCheckedAt, now, force)) return@withLock
+        val stored = secrets.get(sourceId) ?: return@withLock
+        val url = guideUrl(source, stored) ?: return@withLock
+        try {
+            val guide = guideClient.fetch(url, now - GuidePolicy.keepPast, now + GuidePolicy.readAhead)
+            if (guide.programmes.isEmpty()) throw SourceException("The guide download was empty, so the saved guide was kept")
+
+            db.guide().upsertGuideChannels(
+                guide.channels.map { GuideChannelEntity(sourceId, it.id, it.displayNames.joinToString("\n")) }
+            )
+            val channels = db.channels().allChannels(sourceId)
+            val matched = withGuideIds(channels, guide.channels)
+            db.channels().insertChannels(matched)
+            val wanted = matched.mapNotNull { it.guideId }.toSet()
+            db.guide().mergeProgrammes(
+                sourceId,
+                guide.programmes.filter { it.channelId in wanted }.map { it.toEntity(sourceId) },
+                keepAfter = now - GuidePolicy.keepPast,
+            )
+            val fresh = db.sources().get(sourceId) ?: source
+            db.sources().update(
+                fresh.copy(guideCoversUntil = db.guide().latestStop(sourceId), guideCheckedAt = now, guideError = null)
+            )
+        } catch (e: Exception) {
+            val fresh = db.sources().get(sourceId) ?: source
+            db.sources().update(fresh.copy(guideCheckedAt = now, guideError = safeMessage(e)))
+        }
+        Unit
     }
 
     /** Builds the address to play a channel. The result contains the login, so it is never logged. */
@@ -121,6 +223,18 @@ class SourceRepository(
         val stored = secrets.get(sourceId) ?: return null
         val login = stored.toLogin() ?: return null
         return XtreamUrls.live(login, variant.streamId, source.liveExtension)
+    }
+
+    private fun guideUrl(source: SourceEntity, stored: SourceSecrets): String? = when (source.type) {
+        SourceEntity.TYPE_XTREAM -> stored.toLogin()?.let { XtreamUrls.guide(it).toString() }
+        else -> stored.guideUrl ?: source.playlistGuideUrl
+    }
+
+    private fun withGuideIds(channels: List<ChannelEntity>, guide: List<GuideChannel>): List<ChannelEntity> {
+        if (guide.isEmpty()) return channels
+        val byName = GuideMatcher.match(channels.map { it.epgChannelId to it.name }, guide)
+        val byBase = GuideMatcher.match(channels.map { null to it.baseName }, guide)
+        return channels.mapIndexed { i, c -> c.copy(guideId = byName[i] ?: byBase[i]) }
     }
 
     private suspend fun loadXtream(sourceId: Long, stored: SourceSecrets): Pair<List<CategoryEntity>, List<ChannelEntity>> {
@@ -158,6 +272,9 @@ class SourceRepository(
     private suspend fun loadM3u(sourceId: Long, stored: SourceSecrets): Pair<List<CategoryEntity>, List<ChannelEntity>> {
         val playlistUrl = stored.playlistUrl ?: throw SourceException("The saved playlist address is missing")
         val playlist = m3u.fetch(playlistUrl)
+        if (stored.guideUrl == null && playlist.epgUrl != null) {
+            db.sources().get(sourceId)?.let { db.sources().update(it.copy(playlistGuideUrl = playlist.epgUrl)) }
+        }
         val groups = playlist.entries.map { it.group }.distinct()
         val categories = groups.mapIndexed { index, g -> category(sourceId, g, g, index) }
         val channels = playlist.entries.mapIndexed { index, e ->
@@ -219,4 +336,9 @@ fun ChannelEntity.toInfo() = ChannelInfo(
     epgChannelId = epgChannelId,
     sortOrder = sortOrder,
     directUrl = directUrl,
+    guideId = guideId,
 )
+
+fun ProgrammeEntity.toGuide() = GuideProgramme(channelId, start, stop, title, subtitle, description)
+
+fun GuideProgramme.toEntity(sourceId: Long) = ProgrammeEntity(sourceId, channelId, start, stop, title, subtitle, description)

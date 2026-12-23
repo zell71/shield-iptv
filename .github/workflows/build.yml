@@ -8,6 +8,8 @@ on:
 jobs:
   assemble:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -15,9 +17,35 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests and debug APK
+      - name: Unit tests, screenshots and debug APK
         run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: shield-iptv-debug
           path: app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: app/build/screenshots/
+          if-no-files-found: ignore
+      # Copies the screenshots to the "screenshots" branch, in a folder named after this branch,
+      # so they can be viewed on GitHub without downloading anything.
+      - name: Publish screenshots
+        if: github.event_name == 'push' && hashFiles('app/build/screenshots/*.png') != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="${GITHUB_REF_NAME//\//-}"
+          WORK="$RUNNER_TEMP/shots"
+          git clone --quiet --depth 1 --branch screenshots "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$WORK" \
+            || { mkdir -p "$WORK" && git -C "$WORK" init -q && git -C "$WORK" checkout -q -b screenshots; }
+          rm -rf "${WORK:?}/${BRANCH:?}"
+          mkdir -p "$WORK/$BRANCH"
+          cp app/build/screenshots/*.png "$WORK/$BRANCH/"
+          cd "$WORK"
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots for $BRANCH at ${GITHUB_SHA::7}" || exit 0
+          git push -q "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:screenshots

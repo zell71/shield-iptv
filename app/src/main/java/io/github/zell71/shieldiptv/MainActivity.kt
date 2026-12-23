@@ -8,9 +8,10 @@ import io.github.zell71.shieldiptv.ui.home.AppShell
 import io.github.zell71.shieldiptv.ui.theme.ShieldIptvTheme
 
 class MainActivity : ComponentActivity() {
+    private val container get() = (application as ShieldApp).container
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val container = (application as ShieldApp).container
         if (savedInstanceState == null) container.refreshOnLaunch()
         setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
@@ -19,5 +20,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the app stops the stream, so it doesn't keep using a connection in the background.
+        if (!isChangingConfigurations) container.playback.stop()
     }
 }

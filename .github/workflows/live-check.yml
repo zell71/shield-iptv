@@ -4,7 +4,7 @@ name: Live source check
 on:
   workflow_dispatch:
   push:
-    branches: [phase-2-version-picker]
+    branches: [main]
 
 jobs:
   check:
