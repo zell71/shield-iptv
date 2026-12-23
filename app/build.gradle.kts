@@ -6,6 +6,13 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val robolectricSdk: Configuration by configurations.creating { isTransitive = false }
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val copyRobolectricSdk = tasks.register<Copy>("copyRobolectricSdk") {
+    from(robolectricSdk)
+    into(robolectricSdkDir)
+}
+
 android {
     namespace = "io.github.zell71.shieldiptv"
     compileSdk = 36
@@ -43,12 +50,17 @@ android {
             all {
                 it.systemProperty("roborazzi.test.record", "true")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+                // Robolectric's Android jar comes through Gradle (cached, with retries) instead of its own downloader.
+                it.dependsOn(copyRobolectricSdk)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
             }
         }
     }
 }
 
 dependencies {
+    robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
