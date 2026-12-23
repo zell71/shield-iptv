@@ -8,7 +8,7 @@ useDefault = true
 [[rules]]
 id = "xtream-login-in-address"
 description = "An Xtream username and password in an API or playlist address"
-regex = '''(?i)(get|player_api|xmltv|panel_api)\.php\?username=[^&\s'"]+&password=[^&\s'"]+'''
+regex = '''(?i)(?:get|player_api|xmltv|panel_api)\.php\?username=[^&\s'"]+&password=[^&\s'"]+'''
 keywords = ["username="]
 
 [[rules]]
@@ -20,9 +20,11 @@ keywords = ["http"]
 [[rules]]
 id = "xtream-stream-address"
 description = "An Xtream stream address, which carries the login in its path"
-regex = '''https?://[a-z0-9.-]+(:[0-9]+)?/(live|movie|series|timeshift)/[^/\s'"$]+/[^/\s'"$]+/[0-9]+'''
+regex = '''https?://[a-z0-9.-]+(?::[0-9]+)?/(?:live|movie|series|timeshift)/[^/\s'"$]+/[^/\s'"$]+/[0-9]+'''
 keywords = ["/live/", "/movie/", "/series/", "/timeshift/"]
 
 [allowlist]
 description = "Made-up values used in tests"
+# Checked against the whole finding, so a made-up host anywhere in it counts.
+regexTarget = "match"
 regexes = ['''example\.invalid''', '''example\.com''']
