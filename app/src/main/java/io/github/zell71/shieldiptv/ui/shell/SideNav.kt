@@ -126,12 +126,14 @@ fun SideNav(
     if (shown.handleFor != null && shown.optionsFor == null) BackHandler { ui = ui.copy(handleFor = null) }
 
     Box(Modifier.fillMaxSize()) {
+        // Dim the screen behind the open menu so the names read clearly.
+        if (shown.expanded) Box(Modifier.fillMaxSize().background(Color(0x99000000)))
         Column(
             Modifier
                 .width(width)
                 .fillMaxHeight()
                 .padding(14.dp)
-                .background(colors.surface.copy(alpha = if (shown.expanded) 0.97f else 0.85f), RoundedCornerShape(24.dp))
+                .background(if (shown.expanded) Color(0xFF17181D) else Color(0xFF121317), RoundedCornerShape(24.dp))
                 .padding(horizontal = 10.dp, vertical = 18.dp)
                 .onFocusChanged { state ->
                     if (forcedUi == null && state.hasFocus != ui.expanded) {
