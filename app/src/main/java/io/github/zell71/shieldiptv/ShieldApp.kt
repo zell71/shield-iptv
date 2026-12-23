@@ -14,5 +14,6 @@ class ShieldApp : Application() {
         GuideRefreshWorker.schedule(this)
         LibraryRefreshWorker.schedule(this)
         container.rescheduleReminders()
+        container.sync.start()
     }
 }

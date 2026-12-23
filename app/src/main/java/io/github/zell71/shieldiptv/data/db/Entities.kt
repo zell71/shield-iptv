@@ -27,6 +27,8 @@ data class SourceEntity(
     val mediaError: String? = null,
     /** Xtream only: the provider's time zone, for catch-up start times. */
     val serverTimeZone: String? = null,
+    /** The same on every TV this playlist is synced to, so favourites and groups find it. */
+    val syncId: String = "",
 ) {
     companion object {
         const val TYPE_XTREAM = "xtream"

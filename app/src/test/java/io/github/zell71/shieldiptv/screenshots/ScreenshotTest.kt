@@ -48,6 +48,10 @@ import io.github.zell71.shieldiptv.ui.shell.ReminderCard
 import io.github.zell71.shieldiptv.data.db.ReminderEntity
 import io.github.zell71.shieldiptv.ui.sources.HomeRowsContent
 import org.junit.Test
+import io.github.zell71.shieldiptv.data.sync.SyncPhase
+import io.github.zell71.shieldiptv.data.sync.SyncUiState
+import io.github.zell71.shieldiptv.ui.account.AccountActions
+import io.github.zell71.shieldiptv.ui.account.AccountContent
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -363,4 +367,40 @@ class ScreenshotTest {
     }
 
     @Test fun playlistSwitcher() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, playlistsOpen = true))
+    private fun account(name: String, state: SyncUiState, signingOut: Boolean = false, forgot: Boolean = false) = shot(name) {
+        AppFrame(Destination.Settings, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            AccountContent(state, AccountActions(), now = SampleData.NOW, startSigningOut = signingOut, startForgot = forgot)
+        }
+    }
+
+    @Test fun accountSignedOut() = account("23-account-sign-in", SyncUiState(SyncPhase.SignedOut))
+
+    @Test fun accountCode() = account(
+        "24-account-code",
+        SyncUiState(SyncPhase.ShowingCode, userCode = "WDJB-MJHT", verificationUrl = "https://www.google.com/device",
+            codeExpiresAt = SampleData.NOW + 30 * 60_000L),
+    )
+
+    @Test fun accountNewPassphrase() = account(
+        "25-account-new-passphrase",
+        SyncUiState(SyncPhase.Passphrase, email = "you@example.com", existingProfile = false),
+    )
+
+    @Test fun accountEnterPassphrase() = account(
+        "26-account-enter-passphrase",
+        SyncUiState(SyncPhase.Passphrase, email = "brother@example.com", existingProfile = true,
+            error = "That passphrase doesn't match the one set for this account."),
+    )
+
+    @Test fun accountSignedIn() = account(
+        "27-account-synced",
+        SyncUiState(SyncPhase.Ready, email = "you@example.com", syncOn = true, lastSyncAt = SampleData.NOW - 3 * 60_000L,
+            versions = listOf(0L, 1L, 2L, 3L).map { SampleData.NOW - 3 * 60_000L - it * 26 * 60 * 60_000L }),
+    )
+
+    @Test fun accountSignOut() = account(
+        "28-account-sign-out",
+        SyncUiState(SyncPhase.Ready, email = "you@example.com", syncOn = true, lastSyncAt = SampleData.NOW - 3 * 60_000L),
+        signingOut = true,
+    )
 }

@@ -176,13 +176,13 @@ class SourceRepository(
 
     suspend fun addXtream(name: String, serverUrl: String, username: String, password: String): Long {
         XtreamUrls.base(serverUrl) // fails early on an address that can't work
-        val id = db.sources().insert(SourceEntity(name = name.ifBlank { "Xtream" }, type = SourceEntity.TYPE_XTREAM))
+        val id = db.sources().insert(SourceEntity(name = name.ifBlank { "Xtream" }, type = SourceEntity.TYPE_XTREAM, syncId = UUID.randomUUID().toString()))
         secrets.put(id, SourceSecrets(serverUrl = serverUrl.trim(), username = username.trim(), password = password))
         return id
     }
 
     suspend fun addM3u(name: String, playlistUrl: String, guideUrl: String?): Long {
-        val id = db.sources().insert(SourceEntity(name = name.ifBlank { "Playlist" }, type = SourceEntity.TYPE_M3U))
+        val id = db.sources().insert(SourceEntity(name = name.ifBlank { "Playlist" }, type = SourceEntity.TYPE_M3U, syncId = UUID.randomUUID().toString()))
         secrets.put(id, SourceSecrets(playlistUrl = playlistUrl.trim(), guideUrl = guideUrl?.trim()?.ifBlank { null }))
         return id
     }

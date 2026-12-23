@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,15 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// Google sign-in client details. Never in git: they come from secrets.properties (ignored by git)
+// on your computer, or from the GitHub secrets GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET.
+// Left empty, the app builds and works, and Settings > Account says sign-in isn't set up.
+val localSecrets = Properties().apply {
+    rootProject.file("secrets.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun secret(name: String): String = (localSecrets.getProperty(name) ?: System.getenv(name) ?: "").trim()
+fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
     namespace = "io.github.zell71.shieldiptv"
@@ -14,8 +25,10 @@ android {
         applicationId = "io.github.zell71.shieldiptv"
         minSdk = 28 // Android 9; the Shield runs Android TV 11
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 7
+        versionName = "0.7.0"
+        buildConfigField("String", "GOOGLE_CLIENT_ID", quoted(secret("GOOGLE_OAUTH_CLIENT_ID")))
+        buildConfigField("String", "GOOGLE_CLIENT_SECRET", quoted(secret("GOOGLE_OAUTH_CLIENT_SECRET")))
     }
 
     buildTypes {
@@ -34,8 +47,13 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    packaging {
+        // BouncyCastle ships an OSGi manifest that isn't needed on Android.
+        resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests {
@@ -74,6 +92,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.work.runtime.ktx)
     implementation(libs.coil.compose)
+    implementation(libs.bouncycastle.prov)
+    implementation(libs.zxing.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.xpp3)

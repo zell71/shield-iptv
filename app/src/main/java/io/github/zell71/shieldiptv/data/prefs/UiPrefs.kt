@@ -43,6 +43,9 @@ class UiPrefs(context: Context) {
 
     fun setHomeRows(layout: NavLayout) = update { it.copy(homeRows = layout) }
 
+    /** Replaces everything at once, when settings arrive from another TV. */
+    fun restore(next: UiState) = update { next }
+
     private fun update(change: (UiState) -> UiState) {
         val next = change(_state.value)
         _state.value = next

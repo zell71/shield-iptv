@@ -26,10 +26,13 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.LocalAppContainer
 import io.github.zell71.shieldiptv.data.db.SourceEntity
+import io.github.zell71.shieldiptv.data.sync.SyncPhase
+import io.github.zell71.shieldiptv.data.sync.SyncUiState
+import io.github.zell71.shieldiptv.ui.account.AccountScreen
 import io.github.zell71.shieldiptv.ui.common.FormField
 import kotlinx.coroutines.launch
 
-private enum class Mode { List, AddXtream, AddM3u, Tmdb, HomeRows }
+private enum class Mode { List, AddXtream, AddM3u, Tmdb, HomeRows, Account }
 
 // A free, no-login free-to-air list for testing. Only added when you press its button.
 private const val SAMPLE_NAME = "Sydney free-to-air (test)"
@@ -43,6 +46,8 @@ fun SourcesScreen(startAdding: Boolean = false) {
     val media = LocalAppContainer.current.media
     val uiPrefs = LocalAppContainer.current.uiPrefs
     val ui by uiPrefs.state.collectAsState()
+    val sync = LocalAppContainer.current.sync
+    val account by sync.state.collectAsState()
     val scope = rememberCoroutineScope()
     val sources by repo.sources.collectAsState(initial = emptyList())
     val refreshing by repo.refreshing.collectAsState()
@@ -76,11 +81,19 @@ fun SourcesScreen(startAdding: Boolean = false) {
             hasKey = media.tmdbKey != null,
             onCancel = { mode = Mode.List },
             onCheck = { key -> media.checkTmdbKey(key) },
-            onSave = { key -> media.tmdbKey = key; mode = Mode.List },
-            onRemove = { media.tmdbKey = null; mode = Mode.List },
+            onSave = { key -> media.tmdbKey = key; sync.changed(); mode = Mode.List },
+            onRemove = { media.tmdbKey = null; sync.changed(); mode = Mode.List },
         )
         Mode.HomeRows -> HomeRowsContent(ui.homeRows, onChange = uiPrefs::setHomeRows, onDone = { mode = Mode.List })
+        Mode.Account -> AccountScreen(onDone = { mode = Mode.List })
         Mode.List -> Column(Modifier.fillMaxSize()) {
+            ListItem(
+                selected = false,
+                onClick = { mode = Mode.Account },
+                headlineContent = { Text(accountTitle(account)) },
+                supportingContent = { Text(accountSummary(account)) },
+            )
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Button(onClick = { mode = Mode.AddXtream }) { Text("Add Xtream login") }
                 Button(onClick = { mode = Mode.AddM3u }) { Text("Add M3U playlist") }
@@ -138,6 +151,20 @@ fun SourcesScreen(startAdding: Boolean = false) {
             }
         }
     }
+}
+
+private fun accountTitle(state: SyncUiState) = when (state.phase) {
+    SyncPhase.Ready -> "Account: ${state.email ?: "signed in"}"
+    SyncPhase.Passphrase, SyncPhase.ShowingCode -> "Account: finish signing in"
+    else -> "Account: not signed in"
+}
+
+private fun accountSummary(state: SyncUiState) = when (state.phase) {
+    SyncPhase.Ready -> if (state.syncOn) "Settings sync to your other TVs, encrypted" else "Sync is paused"
+    SyncPhase.Passphrase -> "Set or enter your sync passphrase"
+    SyncPhase.ShowingCode -> "A sign-in code is waiting"
+    SyncPhase.NotConfigured -> "Sign-in isn't set up in this build yet"
+    SyncPhase.SignedOut -> "Sign in with Google to keep your settings on every TV"
 }
 
 private fun summary(source: SourceEntity): String {

@@ -12,6 +12,9 @@ import io.github.zell71.shieldiptv.data.prefs.UiPrefs
 import io.github.zell71.shieldiptv.data.remote.M3uClient
 import io.github.zell71.shieldiptv.data.remote.XtreamClient
 import io.github.zell71.shieldiptv.data.secure.SecretStore
+import io.github.zell71.shieldiptv.data.sync.GoogleAuthClient
+import io.github.zell71.shieldiptv.data.sync.ProfileBridge
+import io.github.zell71.shieldiptv.data.sync.SyncManager
 import io.github.zell71.shieldiptv.ui.player.PlaybackController
 import io.github.zell71.shieldiptv.work.ReminderScheduler
 import java.io.File
@@ -23,7 +26,7 @@ import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 
-const val USER_AGENT = "ShieldIPTV/0.3 (Android TV)"
+const val USER_AGENT = "ShieldIPTV/0.7 (Android TV)"
 
 /** Hand-wired app objects. Small enough that a DI library isn't worth it yet. */
 class AppContainer(context: Context) {
@@ -53,6 +56,23 @@ class AppContainer(context: Context) {
     val playback = PlaybackController(context.applicationContext, repository, uiPrefs, appScope)
     val reminderScheduler = ReminderScheduler(context.applicationContext)
 
+    // Sign-in and sync talk only to Google, with no disk cache, so nothing of yours is kept in a cache file.
+    private val googleHttp = http.newBuilder().cache(null).build()
+    val sync = SyncManager(
+        context = context.applicationContext,
+        db = db,
+        uiPrefs = uiPrefs,
+        secrets = secrets,
+        auth = GoogleAuthClient(googleHttp, BuildConfig.GOOGLE_CLIENT_ID, BuildConfig.GOOGLE_CLIENT_SECRET),
+        http = googleHttp,
+        bridge = ProfileBridge(db, secrets, repository, media, uiPrefs),
+        scope = appScope,
+        afterApply = { refresh ->
+            rescheduleReminders()
+            appScope.launch { refresh.forEach { repository.refresh(it); media.refresh(it, force = true) } }
+        },
+    )
+
     /** Alarms don't survive a restart, so the saved reminders are set again when the app starts. */
     fun rescheduleReminders() {
         appScope.launch { reminderScheduler.scheduleAll(repository.upcomingReminders()) }
@@ -64,6 +84,7 @@ class AppContainer(context: Context) {
             repository.refreshAll(force = false)
             media.refreshAll(force = false)
         }
+        sync.syncOnLaunch()
     }
 }
 
