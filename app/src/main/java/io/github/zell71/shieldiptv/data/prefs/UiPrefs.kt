@@ -2,6 +2,7 @@ package io.github.zell71.shieldiptv.data.prefs
 
 import android.content.Context
 import io.github.zell71.shieldiptv.domain.ChannelMerging
+import io.github.zell71.shieldiptv.domain.NavLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,6 +12,7 @@ data class UiState(
     val expandedGroups: Set<String>,
     val showHidden: Boolean,
     val preferredQualities: List<String>,
+    val nav: NavLayout = NavLayout.Default,
 )
 
 /** Small settings remembered between launches: pinned countries, open groups, preferred quality. */
@@ -31,6 +33,8 @@ class UiPrefs(context: Context) {
 
     fun setShowHidden(show: Boolean) = update { it.copy(showHidden = show) }
 
+    fun setNav(layout: NavLayout) = update { it.copy(nav = layout) }
+
     private fun update(change: (UiState) -> UiState) {
         val next = change(_state.value)
         _state.value = next
@@ -39,6 +43,8 @@ class UiPrefs(context: Context) {
             .putStringSet(EXPANDED, next.expandedGroups)
             .putBoolean(SHOW_HIDDEN, next.showHidden)
             .putString(QUALITIES, next.preferredQualities.joinToString(","))
+            .putString(NAV_ORDER, next.nav.order.joinToString(","))
+            .putStringSet(NAV_UNPINNED, next.nav.unpinned)
             .apply()
     }
 
@@ -48,6 +54,7 @@ class UiPrefs(context: Context) {
         showHidden = prefs.getBoolean(SHOW_HIDDEN, false),
         preferredQualities = prefs.getString(QUALITIES, null)?.split(',')?.filter { it.isNotBlank() }
             ?: ChannelMerging.defaultQualityOrder,
+        nav = NavLayout.decode(prefs.getString(NAV_ORDER, null), prefs.getStringSet(NAV_UNPINNED, null)?.toSet()),
     )
 
     private companion object {
@@ -55,5 +62,7 @@ class UiPrefs(context: Context) {
         const val EXPANDED = "expanded_groups"
         const val SHOW_HIDDEN = "show_hidden"
         const val QUALITIES = "preferred_qualities"
+        const val NAV_ORDER = "nav_order"
+        const val NAV_UNPINNED = "nav_unpinned"
     }
 }

@@ -25,6 +25,9 @@ import io.github.zell71.shieldiptv.ui.player.PlayerOverlay
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlayState
 import io.github.zell71.shieldiptv.ui.shell.AppFrame
 import io.github.zell71.shieldiptv.ui.shell.Destination
+import io.github.zell71.shieldiptv.ui.shell.LockedDestinations
+import io.github.zell71.shieldiptv.ui.shell.NavUi
+import io.github.zell71.shieldiptv.domain.NavLayout
 import io.github.zell71.shieldiptv.ui.theme.ShieldIptvTheme
 import java.util.TimeZone
 import org.junit.Before
@@ -80,7 +83,7 @@ class ScreenshotTest {
 
     @Test fun home() = shot("1-home") {
         val c = SampleData.channels
-        AppFrame(Destination.Home, onSelect = {}, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.Home, clockOverride = SampleData.NOW) {
             HomeContent(
                 buildHomeState(
                     hasSource = true,
@@ -96,7 +99,7 @@ class ScreenshotTest {
     }
 
     @Test fun guideWithPreview() = shot("2-guide") {
-        AppFrame(Destination.LiveTv, onSelect = {}, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW) {
             LiveTvContent(
                 state = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true),
                 actions = LiveTvActions(),
@@ -107,7 +110,7 @@ class ScreenshotTest {
 
     @Test fun countryPicker() = shot("3-category-groups") {
         val uk = SampleData.groups.first()
-        AppFrame(Destination.LiveTv, onSelect = {}, clockOverride = SampleData.NOW) {
+        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW) {
             LiveTvContent(
                 state = guideState(uk.categories.first().key, "UK", pickerOpen = true, favourites = false, playing = false),
                 actions = LiveTvActions(),
@@ -172,4 +175,29 @@ class ScreenshotTest {
             )
         }
     }
+
+    private fun homeBehindMenu(layout: NavLayout, ui: NavUi) = shot(
+        when {
+            ui.optionsFor != null -> "7-menu-options"
+            ui.reordering != null -> "8-menu-reorder"
+            else -> "6-menu-open"
+        }
+    ) {
+        val c = SampleData.channels
+        AppFrame(Destination.Home, layout = layout, clockOverride = SampleData.NOW, navUi = ui) {
+            HomeContent(
+                buildHomeState(true, listOf(c[0], c[4], c[8], c[10]), listOf(c[2]), listOf(c[0]), programmes, SampleData.NOW),
+                onWatch = {},
+            )
+        }
+    }
+
+    @Test fun menuOpenWithHandle() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Recordings))
+
+    @Test fun menuOptions() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Recordings, optionsFor = Destination.Recordings))
+
+    @Test fun menuReorder() = homeBehindMenu(
+        NavLayout.Default.unpin(Destination.Recordings.name, LockedDestinations).unpin(Destination.Search.name, LockedDestinations),
+        NavUi(expanded = true, reordering = Destination.LiveTv),
+    )
 }
