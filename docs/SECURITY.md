@@ -39,3 +39,12 @@ What the app does to keep your logins and settings private, and what was checked
 - Each person signs in with their own Google account, brings their own playlists and their own free TMDB key, and keeps their settings in their own Drive.
 - The Google sign-in client details are built into the app. Google treats a TV client's secret as not confidential, so that's expected, but the client should be in its own Google Cloud project used for nothing else.
 - TMDB's free key is for non-commercial use, with TMDB credited in the app, which Settings already does.
+
+## Updates
+
+The app looks for updates in this repository's GitHub releases once a day, and when you press
+Check for updates in Settings. It talks only to api.github.com and github.com and sends nothing
+about you. A newer APK is downloaded only when you press Download. Before it's offered to Android,
+the app checks that its SHA-256 matches the release's version.json, that it's this app with a
+higher version number, and that it's signed with the same key as the installed app. Android's
+own installer then asks you to confirm; the app can't install anything by itself.

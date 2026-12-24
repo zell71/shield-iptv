@@ -31,6 +31,8 @@ android {
         versionName = if (run != null) "0.9.$run" else "0.9.0-local"
         buildConfigField("String", "GOOGLE_CLIENT_ID", quoted(secret("GOOGLE_OAUTH_CLIENT_ID")))
         buildConfigField("String", "GOOGLE_CLIENT_SECRET", quoted(secret("GOOGLE_OAUTH_CLIENT_SECRET")))
+        // Where the app looks for updates. A fork can point this at its own repository.
+        buildConfigField("String", "UPDATE_REPO", quoted(secret("UPDATE_REPO").ifEmpty { "zell71/shield-iptv" }))
     }
 
     // Release signing key: kept off GitHub. Point to it in secrets.properties (or GitHub secrets),

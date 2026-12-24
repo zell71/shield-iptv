@@ -1,5 +1,6 @@
 package io.github.zell71.shieldiptv.ui.sources
 
+import androidx.compose.ui.platform.LocalContext
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,22 @@ fun SourcesScreen(startAdding: Boolean = false) {
         Mode.HomeRows -> HomeRowsContent(ui.homeRows, onChange = uiPrefs::setHomeRows, onDone = { mode = Mode.List })
         Mode.Account -> AccountScreen(onDone = { mode = Mode.List })
         Mode.List -> Column(Modifier.fillMaxSize()) {
+            val updates = LocalAppContainer.current.updates
+            val updateState by updates.state.collectAsState()
+            val context = LocalContext.current
+            UpdateCard(
+                updateState,
+                UpdateActions(
+                    check = updates::check,
+                    download = updates::download,
+                    install = {
+                        // Android asks once whether this app may install updates, then shows its installer.
+                        val intent = if (updates.canInstall()) updates.installIntent() else updates.allowInstallsIntent()
+                        intent?.let { runCatching { context.startActivity(it) } }
+                    },
+                ),
+            )
+            Spacer(Modifier.height(12.dp))
             ListItem(
                 selected = false,
                 onClick = { mode = Mode.Account },

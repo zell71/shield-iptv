@@ -76,25 +76,26 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
       # A release whose tag starts with test- gets the APK attached,
       # so a test build can be fetched on a phone or a TV without unzipping anything.
-      - name: Test release for a tag
+      # A release gets its APK and a version.json attached, which the app's updater reads. Tags that
+      # start with test- are test builds; any other tag is a full release.
+      - name: Attach the APK to a release
         # Only the release event, so making a release (which also pushes its tag) attaches the APK once.
-        if: github.event_name == 'release' && startsWith(github.ref, 'refs/tags/test-')
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # The signed release build when there's a key, so it updates in place; otherwise the debug build.
           if [ -n "$RELEASE_STORE_FILE" ] && ls app/build/outputs/apk/release/*-release.apk >/dev/null 2>&1; then
-            cp app/build/outputs/apk/release/*-release.apk "$RUNNER_TEMP/shield-iptv-test.apk"
+            APK=$(ls app/build/outputs/apk/release/*-release.apk | head -1)
           else
-            cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/shield-iptv-test.apk"
+            APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           fi
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/shield-iptv-test.apk" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/shield-iptv-test.apk" --prerelease \
-              --title "Test build ($GITHUB_REF_NAME)" \
-              --notes "Debug build for testing on a Shield or Fire TV Stick. Not for sharing: share signed release builds instead."
-          fi
+          case "$GITHUB_REF_NAME" in test-*) NAME=shield-iptv-test.apk ;; *) NAME=shield-iptv.apk ;; esac
+          cp "$APK" "$RUNNER_TEMP/$NAME"
+          SHA=$(sha256sum "$RUNNER_TEMP/$NAME" | cut -d' ' -f1)
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          printf '{"versionCode": %d, "versionName": "0.9.%d", "sha256": "%s"}\n' "$CODE" "$GITHUB_RUN_NUMBER" "$SHA" > "$RUNNER_TEMP/version.json"
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/$NAME" "$RUNNER_TEMP/version.json" --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: shield-iptv-debug

@@ -16,6 +16,7 @@ import io.github.zell71.shieldiptv.data.secure.SecretStore
 import io.github.zell71.shieldiptv.data.sync.GoogleAuthClient
 import io.github.zell71.shieldiptv.data.sync.ProfileBridge
 import io.github.zell71.shieldiptv.data.sync.SyncManager
+import io.github.zell71.shieldiptv.data.update.UpdateManager
 import io.github.zell71.shieldiptv.ui.player.PlaybackController
 import io.github.zell71.shieldiptv.work.ReminderScheduler
 import java.io.File
@@ -61,6 +62,7 @@ class AppContainer(context: Context) {
     val media = MediaRepository(db, repository, secrets, xtream, ArtworkClient(http))
     val playback = PlaybackController(context.applicationContext, repository, uiPrefs, appScope)
     val reminderScheduler = ReminderScheduler(context.applicationContext)
+    val updates = UpdateManager(context.applicationContext, http.newBuilder().cache(null).build(), appScope)
 
     // Sign-in and sync talk only to Google, with no disk cache, so nothing of yours is kept in a cache file.
     private val googleHttp = http.newBuilder().cache(null).build()
@@ -91,6 +93,7 @@ class AppContainer(context: Context) {
             media.refreshAll(force = false)
         }
         sync.syncOnLaunch()
+        updates.checkIfDue()
     }
 }
 

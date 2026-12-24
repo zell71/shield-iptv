@@ -50,6 +50,14 @@ import io.github.zell71.shieldiptv.data.db.ReminderEntity
 import io.github.zell71.shieldiptv.ui.sources.HomeRowsContent
 import io.github.zell71.shieldiptv.ui.sources.XtreamForm
 import org.junit.Test
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import io.github.zell71.shieldiptv.data.update.UpdatePhase
+import io.github.zell71.shieldiptv.data.update.UpdateUiState
+import io.github.zell71.shieldiptv.ui.sources.UpdateActions
+import io.github.zell71.shieldiptv.ui.sources.UpdateCard
 import io.github.zell71.shieldiptv.data.sync.SyncPhase
 import io.github.zell71.shieldiptv.data.sync.SyncUiState
 import io.github.zell71.shieldiptv.ui.account.AccountActions
@@ -236,6 +244,24 @@ class ScreenshotTest {
                 actions = LiveTvActions(),
                 preview = { FakeVideo("7mate") },
             )
+        }
+    }
+
+    @Test fun updateAvailable() = shot("32-update-available") {
+        AppFrame(Destination.Settings, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            Column {
+                UpdateCard(
+                    UpdateUiState(phase = UpdatePhase.Available, currentVersion = "0.9.38", newVersion = "0.9.41", checkedAt = SampleData.NOW),
+                    UpdateActions(),
+                )
+                Spacer(Modifier.height(12.dp))
+                UpdateCard(
+                    UpdateUiState(phase = UpdatePhase.Downloading, currentVersion = "0.9.38", newVersion = "0.9.41", progress = 0.6f),
+                    UpdateActions(),
+                )
+                Spacer(Modifier.height(12.dp))
+                UpdateCard(UpdateUiState(phase = UpdatePhase.UpToDate, currentVersion = "0.9.41", checkedAt = SampleData.NOW), UpdateActions())
+            }
         }
     }
 
