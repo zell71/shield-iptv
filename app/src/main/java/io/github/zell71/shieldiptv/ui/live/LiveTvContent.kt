@@ -27,7 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
-import io.github.zell71.shieldiptv.ui.common.PillTabs
+import io.github.zell71.shieldiptv.ui.common.SideTabs
 import io.github.zell71.shieldiptv.ui.common.ignoreHeldOk
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
@@ -115,40 +115,46 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
             GuideHeader(state.focused, state.nowPlaying, preview, actions.openFullScreen)
             Spacer(Modifier.height(12.dp))
             val selectedIndex = state.tabs.indexOfFirst { it.key == state.selectedKey }.coerceAtLeast(0)
-            PillTabs(
-                labels = state.tabs.map { it.label },
-                selectedIndex = selectedIndex,
-                onClick = { i ->
-                    val tab = state.tabs[i]
-                    if (tab.key == COUNTRY_KEY) actions.openCountryPicker() else actions.selectTab(tab.key)
-                },
-                previewFocusedIndex = state.previewFocusedTab,
-            )
-            Spacer(Modifier.height(8.dp))
-            TimeControls(state, actions)
-            Spacer(Modifier.height(8.dp))
-            if (state.rows.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        when {
-                            state.selectedKey == FAVOURITES_KEY -> "Hold OK on a channel's logo, then pick Add to Favourites."
-                            state.selectedKey?.startsWith(GROUP_PREFIX) == true -> "Hold OK on a channel's logo to add it to this group."
-                            else -> "Pick a category above."
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-            } else {
-                GuideGrid(
-                    rows = state.rows,
-                    windowStart = state.windowStart,
-                    windowEnd = state.windowEnd,
-                    now = state.now,
-                    onShowFocus = actions.focusShow,
-                    onShowClick = actions.clickShow,
-                    onChannelLongClick = actions.openMenu,
-                    dayLabel = state.dayLabel,
+            Row(Modifier.fillMaxSize()) {
+                // Categories run down the left, like a TV guide, with the channels beside them.
+                SideTabs(
+                    labels = state.tabs.map { it.label },
+                    selectedIndex = selectedIndex,
+                    onClick = { i ->
+                        val tab = state.tabs[i]
+                        if (tab.key == COUNTRY_KEY) actions.openCountryPicker() else actions.selectTab(tab.key)
+                    },
+                    previewFocusedIndex = state.previewFocusedTab,
+                    modifier = Modifier.width(220.dp).fillMaxHeight(),
                 )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.fillMaxSize()) {
+                    TimeControls(state, actions)
+                    Spacer(Modifier.height(8.dp))
+                    if (state.rows.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                when {
+                                    state.selectedKey == FAVOURITES_KEY -> "Hold OK on a channel's logo, then pick Add to Favourites."
+                                    state.selectedKey?.startsWith(GROUP_PREFIX) == true -> "Hold OK on a channel's logo to add it to this group."
+                                    else -> "Pick a category on the left."
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    } else {
+                        GuideGrid(
+                            rows = state.rows,
+                            windowStart = state.windowStart,
+                            windowEnd = state.windowEnd,
+                            now = state.now,
+                            onShowFocus = actions.focusShow,
+                            onShowClick = actions.clickShow,
+                            onChannelLongClick = actions.openMenu,
+                            dayLabel = state.dayLabel,
+                        )
+                    }
+                }
             }
         }
         state.notice?.let {

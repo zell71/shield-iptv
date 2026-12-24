@@ -5,9 +5,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -22,6 +26,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -35,6 +40,7 @@ import androidx.tv.material3.Text
  * filled light pill with a soft glow, and the tab that's showing has a light outline. Coming back
  * to the row from below lands on the tab that's showing.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PillTabs(
     labels: List<String>,
@@ -82,17 +88,20 @@ fun PillTab(
     modifier: Modifier = Modifier,
     onFocus: () -> Unit = {},
     forceFocused: Boolean = false,
+    /** For a tab in a list down the side: squarer corners and the text to the left. */
+    wide: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val lit = focused || forceFocused
-    val outline = Border(BorderStroke(2.dp, ChosenOutline), shape = RoundedCornerShape(20.dp))
+    val corner = RoundedCornerShape(if (wide) 10.dp else 20.dp)
+    val outline = Border(BorderStroke(2.dp, ChosenOutline), shape = corner)
     Surface(
         onClick = onClick,
         modifier = modifier.onFocusChanged {
             focused = it.isFocused
             if (it.isFocused) onFocus()
         },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(20.dp)),
+        shape = ClickableSurfaceDefaults.shape(corner),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (lit) FocusFill else Color.Transparent,
             contentColor = when {
@@ -111,14 +120,52 @@ fun PillTab(
             glow = if (forceFocused) Glow(Color(0x66FFFFFF), 10.dp) else Glow.None,
             focusedGlow = Glow(Color(0x66FFFFFF), 10.dp),
         ),
-        scale = ClickableSurfaceDefaults.scale(scale = if (forceFocused) 1.05f else 1f, focusedScale = 1.05f),
+        scale = ClickableSurfaceDefaults.scale(scale = if (forceFocused) 1.03f else 1f, focusedScale = if (wide) 1.03f else 1.05f),
     ) {
         Text(
             label,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = if (selected || lit) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = if (wide) 11.dp else 8.dp),
         )
+    }
+}
+
+/**
+ * The same tabs in a list down the left, as a TV guide lays out its categories: the one you're on
+ * is filled, the one that's showing is outlined, and coming back to the list lands on it.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun SideTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    previewFocusedIndex: Int? = null,
+) {
+    val requesters = remember(labels.size) { List(labels.size) { FocusRequester() } }
+    @Suppress("DEPRECATION")
+    Column(
+        modifier
+            .focusProperties { enter = { requesters.getOrNull(selectedIndex) ?: FocusRequester.Default } }
+            .focusGroup()
+            .background(Color(0x8C000000), RoundedCornerShape(14.dp))
+            .padding(6.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEachIndexed { i, label ->
+            PillTab(
+                label = label,
+                selected = i == selectedIndex,
+                forceFocused = i == previewFocusedIndex,
+                onClick = { onClick(i) },
+                wide = true,
+                modifier = Modifier.fillMaxWidth().focusRequester(requesters[i]),
+            )
+        }
     }
 }

@@ -123,7 +123,9 @@ fun GuideHeader(
                 if (nowPlaying != null) {
                     preview()
                     Text(
-                        "▶ ${nowPlaying.channelName}",
+                        nowPlaying.programmeTitle?.let { "Now On: $it · ${nowPlaying.channelName}" } ?: "Now On: ${nowPlaying.channelName}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White,
                         modifier = Modifier.align(Alignment.BottomStart).padding(10.dp)

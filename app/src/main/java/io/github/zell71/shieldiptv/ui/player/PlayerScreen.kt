@@ -28,7 +28,6 @@ import io.github.zell71.shieldiptv.ui.common.VideoSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import io.github.zell71.shieldiptv.ui.common.isOk
 import java.text.SimpleDateFormat
