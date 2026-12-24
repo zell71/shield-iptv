@@ -73,6 +73,8 @@ data class LiveTvState(
     val notice: String? = null,
     /** Screenshots only: draw this tab as if it had focus. */
     val previewFocusedTab: Int? = null,
+    /** After full screen: the channel to put focus back on. */
+    val restoreFocusKey: String? = null,
 )
 
 /** The chosen country's categories, for hiding and unhiding in the country picker. */
@@ -102,6 +104,7 @@ class LiveTvActions(
     val menuNewName: (String) -> Unit = {},
     val menuSaveNewGroup: () -> Unit = {},
     val menuDeleteGroup: (Long) -> Unit = {},
+    val focusRestored: () -> Unit = {},
 )
 
 /**
@@ -152,6 +155,8 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                             onShowClick = actions.clickShow,
                             onChannelLongClick = actions.openMenu,
                             dayLabel = state.dayLabel,
+                            restoreFocusKey = state.restoreFocusKey,
+                            onFocusRestored = actions.focusRestored,
                         )
                     }
                 }

@@ -127,6 +127,12 @@ fun LiveTvScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) { if (notice != null) { delay(4_000); notice = null } }
     var step by rememberSaveable { mutableIntStateOf(0) }
+    // The channel to put focus back on when you come back from full screen.
+    var restoreKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val goFullScreen = {
+        restoreKey = playing?.channel?.key
+        onFullScreen()
+    }
     var menuIndex by remember { mutableStateOf<Int?>(null) }
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
@@ -235,12 +241,13 @@ fun LiveTvScreen(
             )
         },
         notice = notice,
+        restoreFocusKey = restoreKey?.let { playing?.channel?.key ?: it },
     )
 
     fun playRow(index: Int) {
         val channel = channels.getOrNull(index) ?: return
         // The first press plays it in the live window; pressing the playing channel goes full screen.
-        if (playing?.sourceId == sourceId && playing?.channel?.key == channel.key) onFullScreen()
+        if (playing?.sourceId == sourceId && playing?.channel?.key == channel.key) goFullScreen()
         else playback.play(sourceId, channels, index)
     }
 
@@ -336,7 +343,8 @@ fun LiveTvScreen(
                     scope.launch { repo.toggleFavourite(sourceId, channel, channel.key in favouriteKeys) }
                 }
             },
-            openFullScreen = { if (playing != null) onFullScreen() },
+            openFullScreen = { if (playing != null) goFullScreen() },
+            focusRestored = { restoreKey = null },
             refreshGuide = { container.appScope.launch { repo.refreshGuide(sourceId, force = true) } },
         ),
         preview = { VideoSurface(playback.player, Modifier.fillMaxSize()) },

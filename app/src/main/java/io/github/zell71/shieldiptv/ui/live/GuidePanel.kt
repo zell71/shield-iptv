@@ -15,6 +15,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -156,14 +162,30 @@ fun GuideGrid(
     onChannelLongClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
     dayLabel: String = "TODAY",
+    /** After full screen: the channel to scroll back to and put focus on. */
+    restoreFocusKey: String? = null,
+    onFocusRestored: () -> Unit = {},
 ) {
+    val listState = rememberLazyListState()
+    val restoreRequester = remember { FocusRequester() }
+    val restoreIndex = restoreFocusKey?.let { k -> rows.indexOfFirst { it.channel.key == k } }?.takeIf { it >= 0 }
+    LaunchedEffect(restoreFocusKey, rows.size) {
+        if (restoreFocusKey == null || rows.isEmpty()) return@LaunchedEffect
+        if (restoreIndex != null) {
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == restoreIndex }) listState.scrollToItem(restoreIndex)
+            withFrameNanos { }
+            runCatching { restoreRequester.requestFocus() }
+        }
+        onFocusRestored()
+    }
     Column(modifier.fillMaxSize()) {
         TimeRuler(windowStart, windowEnd, dayLabel)
         Spacer(Modifier.height(4.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(rows, key = { _, r -> r.channel.key }) { index, row ->
                 GuideRow(
                     row, windowStart, windowEnd, now,
+                    focusRequester = if (index == restoreIndex) restoreRequester else null,
                     onFocus = { p -> onShowFocus(index, p) },
                     onClick = { p -> onShowClick(index, p) },
                     onChannelLongClick = { onChannelLongClick(index) },
@@ -207,13 +229,17 @@ private fun GuideRow(
     onFocus: (GuideProgramme?) -> Unit,
     onClick: (GuideProgramme?) -> Unit,
     onChannelLongClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val anyNow = GuideLayout.blocks(row.programmes, from, to, now).any { it.isNow }
     Row(Modifier.fillMaxWidth().height(64.dp)) {
         Surface(
             onClick = { onClick(null) },
             onLongClick = onChannelLongClick,
-            modifier = Modifier.width(LOGO_WIDTH.dp).fillMaxHeight().onFocusChanged { if (it.isFocused) onFocus(null) },
+            modifier = Modifier.width(LOGO_WIDTH.dp).fillMaxHeight()
+                .then(if (focusRequester != null && !anyNow) Modifier.focusRequester(focusRequester) else Modifier)
+                .onFocusChanged { if (it.isFocused) onFocus(null) },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
         ) {
             ChannelLogo(row.channel.name, row.channel.logoUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)))
@@ -238,6 +264,7 @@ private fun GuideRow(
                         .offset(x = width * block.startFraction)
                         .width(width * (block.endFraction - block.startFraction) - 4.dp)
                         .fillMaxHeight()
+                        .then(if (focusRequester != null && block.isNow) Modifier.focusRequester(focusRequester) else Modifier)
                         .onFocusChanged { if (it.isFocused) onFocus(p) },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
                     colors = ClickableSurfaceDefaults.colors(

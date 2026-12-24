@@ -32,6 +32,7 @@ import io.github.zell71.shieldiptv.ui.media.PlayRequest
 import io.github.zell71.shieldiptv.ui.media.VodPlayerScreen
 import io.github.zell71.shieldiptv.ui.live.LiveTvScreen
 import io.github.zell71.shieldiptv.ui.player.PlayerScreen
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import io.github.zell71.shieldiptv.ui.sources.SourcesScreen
 
 /** The whole app: the side menu and the chosen screen, or the full-screen player. */
@@ -44,6 +45,9 @@ fun AppShell() {
     var vod by remember { mutableStateOf<PlayRequest?>(null) }
 
     val container = LocalAppContainer.current
+    // Keeps the guide's category, scroll and day while the player is full screen, so Back returns
+    // you to the same place.
+    val saved = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize()) {
         val request = vod
         when {
@@ -53,10 +57,12 @@ fun AppShell() {
                 if (request.isCatchup) container.playback.resumeLast()
             })
             fullScreen -> PlayerScreen(onBack = { fullScreen = false })
-            else -> MainFrame(
-                selected, { selected = it }, detail, { detail = it }, grid, { grid = it },
-                onVod = { vod = it }, onFullScreen = { fullScreen = true },
-            )
+            else -> saved.SaveableStateProvider("main") {
+                MainFrame(
+                    selected, { selected = it }, detail, { detail = it }, grid, { grid = it },
+                    onVod = { vod = it }, onFullScreen = { fullScreen = true },
+                )
+            }
         }
         ReminderBanner(onWatching = { vod = null; fullScreen = true })
     }
