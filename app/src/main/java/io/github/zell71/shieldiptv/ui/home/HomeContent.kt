@@ -33,6 +33,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.ui.common.CatchupBadge
 import io.github.zell71.shieldiptv.ui.common.ChannelLogo
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -145,7 +146,10 @@ private fun LogoCard(card: HomeCard, onWatch: (HomeCard) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Card(onClick = { onWatch(card) }, modifier = Modifier.size(width = 210.dp, height = 150.dp)) {
         Column(Modifier.fillMaxSize()) {
-            ChannelLogo(card.channel.name, card.channel.logoUrl, Modifier.fillMaxWidth().height(84.dp))
+            Box(Modifier.fillMaxWidth().height(84.dp)) {
+                ChannelLogo(card.channel.name, card.channel.logoUrl, Modifier.fillMaxSize())
+                CatchupBadge(card.channel.archiveDays, Modifier.align(Alignment.TopEnd).padding(6.dp))
+            }
             card.progress?.let { p ->
                 Box(Modifier.fillMaxWidth().height(3.dp).background(colors.onSurface.copy(alpha = 0.2f))) {
                     Box(Modifier.fillMaxWidth(p.coerceIn(0f, 1f)).fillMaxHeight().background(colors.primary))

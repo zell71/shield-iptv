@@ -26,13 +26,14 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.zell71.shieldiptv.ui.common.CatchupBadge
 import io.github.zell71.shieldiptv.ui.common.ChannelLogo
 import io.github.zell71.shieldiptv.ui.common.FormField
 import io.github.zell71.shieldiptv.ui.media.MediaCard
 import io.github.zell71.shieldiptv.ui.media.PosterCard
 
 /** A channel in the results, with what's on now if the guide has it. */
-data class SearchChannel(val name: String, val logoUrl: String?, val nowOn: String?)
+data class SearchChannel(val name: String, val logoUrl: String?, val nowOn: String?, val replayDays: Int = 0)
 
 data class SearchState(
     val query: String,
@@ -101,7 +102,10 @@ private fun PosterSection(title: String, cards: List<MediaCard>, onOpen: (MediaC
 private fun ChannelResult(channel: SearchChannel, onClick: () -> Unit) {
     Column(Modifier.width(180.dp)) {
         Card(onClick = onClick, modifier = Modifier.size(180.dp, 100.dp), shape = CardDefaults.shape(RoundedCornerShape(10.dp))) {
-            ChannelLogo(channel.name, channel.logoUrl, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize()) {
+                ChannelLogo(channel.name, channel.logoUrl, Modifier.fillMaxSize())
+                CatchupBadge(channel.replayDays, Modifier.align(Alignment.TopEnd).padding(6.dp))
+            }
         }
         Text(channel.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp).fillMaxWidth())

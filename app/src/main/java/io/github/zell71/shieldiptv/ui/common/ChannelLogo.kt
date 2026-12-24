@@ -54,3 +54,22 @@ private fun NameTile(name: String) {
         )
     }
 }
+
+/**
+ * Marks a channel that keeps past shows, so you can tell which ones you can watch from the start
+ * or go back to. Shows how many days it keeps when there's room.
+ */
+@Composable
+fun CatchupBadge(days: Int, modifier: Modifier = Modifier, compact: Boolean = false) {
+    if (days <= 0) return
+    Text(
+        if (compact) "↺ ${days}d" else "↺ Replay ${days}d",
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = Color.Black,
+        maxLines = 1,
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.primary, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}

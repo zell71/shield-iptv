@@ -75,6 +75,8 @@ data class LiveTvState(
     val previewFocusedTab: Int? = null,
     /** After full screen: the channel to put focus back on. */
     val restoreFocusKey: String? = null,
+    /** Whether the guide can go further back than it shows. */
+    val canGoBack: Boolean = true,
 )
 
 /** The chosen country's categories, for hiding and unhiding in the country picker. */
@@ -157,6 +159,7 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                             dayLabel = state.dayLabel,
                             restoreFocusKey = state.restoreFocusKey,
                             onFocusRestored = actions.focusRestored,
+                            onGoBack = if (state.canGoBack) ({ actions.shiftWindow(-1) }) else null,
                         )
                     }
                 }
@@ -249,7 +252,7 @@ private fun TimeControls(state: LiveTvState, actions: LiveTvActions) {
         CompactButton("Day ›") { actions.shiftWindow(12) }
         Spacer(Modifier.width(8.dp))
         Text(
-            if (state.movedFromNow) "Shows marked Replay can be watched from the start" else "Go earlier to replay shows that already aired",
+            if (state.movedFromNow) "Shows marked Replay can be watched from the start" else "Hold Left on a channel's first show to go back",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         )

@@ -42,7 +42,7 @@ fun SearchScreen(onOpen: (MediaRef) -> Unit, onFullScreen: () -> Unit) {
         SearchState(
             query = query,
             playlist = source?.name,
-            channels = found?.channels.orEmpty().map { SearchChannel(it.name, it.logoUrl, null) },
+            channels = found?.channels.orEmpty().map { SearchChannel(it.name, it.logoUrl, null, it.archiveDays) },
             movies = if (hasMedia) found?.movies.orEmpty().map { it.card() } else emptyList(),
             series = if (hasMedia) found?.series.orEmpty().map { it.card() } else emptyList(),
             message = message,

@@ -173,9 +173,13 @@ fun LiveTvScreen(
     val windowStart = GuideLayout.windowStart(now) + step * GUIDE_WINDOW_MS
     val windowEnd = windowStart + GUIDE_WINDOW_MS
     val guideIds = channels.mapNotNull { it.guideId }.distinct() + listOfNotNull(playing?.channel?.guideId)
-    val programmes by remember(sourceId, guideIds, windowStart) {
+    // Keeps the last shows while the next window loads, so moving through time doesn't blank the
+    // guide and lose your place.
+    var programmes by remember(sourceId) { mutableStateOf(emptyList<GuideProgramme>()) }
+    LaunchedEffect(sourceId, guideIds, windowStart) {
         repo.programmes(sourceId, guideIds, windowStart - 6 * 60 * 60 * 1000L, windowEnd + 6 * 60 * 60 * 1000L)
-    }.collectAsState(initial = emptyList())
+            .collect { programmes = it }
+    }
     val byGuideId = programmes.groupBy { it.channelId }
     val favouriteKeys = favouriteRows.map { it.channelKey }.toSet()
     val remindersByChannel = reminderRows.groupBy({ it.channelKey }, { it.start })
@@ -242,6 +246,7 @@ fun LiveTvScreen(
         },
         notice = notice,
         restoreFocusKey = restoreKey?.let { playing?.channel?.key ?: it },
+        canGoBack = step > EARLIEST_STEP,
     )
 
     fun playRow(index: Int) {

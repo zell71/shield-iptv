@@ -15,6 +15,17 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.withFrameNanos
@@ -40,6 +51,7 @@ import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.domain.Catchup
 import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.ui.common.CatchupBadge
 import io.github.zell71.shieldiptv.ui.common.ChannelLogo
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -150,6 +162,9 @@ fun GuideHeader(
     }
 }
 
+/** About half a second of holding Left, at the usual key repeat rate. */
+private const val HOLD_REPEATS = 8
+
 /** Time ruler and one row per channel. Every show is its own selectable block. */
 @Composable
 fun GuideGrid(
@@ -165,8 +180,28 @@ fun GuideGrid(
     /** After full screen: the channel to scroll back to and put focus on. */
     restoreFocusKey: String? = null,
     onFocusRestored: () -> Unit = {},
+    /** Holding Left on a channel's first show goes back this way, one window at a time. */
+    onGoBack: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
+    val focusManager = LocalFocusManager.current
+    // Where focus is: which row, and whether it's on the logo or first show, the left edge.
+    var focusedRow by remember { mutableStateOf<Int?>(null) }
+    var atLeftEdge by remember { mutableStateOf(false) }
+    // A Left press at the edge waits to see if it's held. Let go quickly and it moves on as usual.
+    var leftPending by remember { mutableStateOf(false) }
+    var edgeRepeats by remember { mutableIntStateOf(0) }
+    var wentBack by remember { mutableStateOf(false) }
+    // After going back, focus lands on that row's last show, so holding on keeps moving back.
+    var landRow by remember { mutableStateOf<Int?>(null) }
+    val landRequester = remember { FocusRequester() }
+    val landBlocks = landRow?.let { rows.getOrNull(it) }?.let { GuideLayout.blocks(it.programmes, windowStart, windowEnd, now).size } ?: 0
+    LaunchedEffect(landRow, windowStart, landBlocks) {
+        if (landRow == null || landBlocks == 0) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { landRequester.requestFocus() }
+        landRow = null
+    }
     val restoreRequester = remember { FocusRequester() }
     val restoreIndex = restoreFocusKey?.let { k -> rows.indexOfFirst { it.channel.key == k } }?.takeIf { it >= 0 }
     LaunchedEffect(restoreFocusKey, rows.size) {
@@ -178,7 +213,36 @@ fun GuideGrid(
         }
         onFocusRestored()
     }
-    Column(modifier.fillMaxSize()) {
+    Column(
+        modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            if (onGoBack == null || e.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+            when (e.type) {
+                KeyEventType.KeyDown -> {
+                    if (!atLeftEdge) { edgeRepeats = 0; return@onPreviewKeyEvent false }
+                    if (e.nativeKeyEvent.repeatCount == 0) {
+                        leftPending = true
+                        wentBack = false
+                        edgeRepeats = 0
+                    } else if (++edgeRepeats >= HOLD_REPEATS) {
+                        edgeRepeats = 0
+                        leftPending = false
+                        wentBack = true
+                        landRow = focusedRow
+                        onGoBack()
+                    }
+                    true
+                }
+                KeyEventType.KeyUp -> {
+                    val plainLeft = leftPending && !wentBack && atLeftEdge
+                    leftPending = false
+                    edgeRepeats = 0
+                    if (plainLeft) focusManager.moveFocus(FocusDirection.Left)
+                    plainLeft || wentBack
+                }
+                else -> false
+            }
+        },
+    ) {
         TimeRuler(windowStart, windowEnd, dayLabel)
         Spacer(Modifier.height(4.dp))
         LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -186,7 +250,12 @@ fun GuideGrid(
                 GuideRow(
                     row, windowStart, windowEnd, now,
                     focusRequester = if (index == restoreIndex) restoreRequester else null,
-                    onFocus = { p -> onShowFocus(index, p) },
+                    lastRequester = if (index == landRow) landRequester else null,
+                    onFocus = { p, edge ->
+                        focusedRow = index
+                        atLeftEdge = edge
+                        onShowFocus(index, p)
+                    },
                     onClick = { p -> onShowClick(index, p) },
                     onChannelLongClick = { onChannelLongClick(index) },
                 )
@@ -226,10 +295,11 @@ private fun GuideRow(
     from: Long,
     to: Long,
     now: Long,
-    onFocus: (GuideProgramme?) -> Unit,
+    onFocus: (GuideProgramme?, Boolean) -> Unit,
     onClick: (GuideProgramme?) -> Unit,
     onChannelLongClick: () -> Unit,
     focusRequester: FocusRequester? = null,
+    lastRequester: FocusRequester? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val anyNow = GuideLayout.blocks(row.programmes, from, to, now).any { it.isNow }
@@ -239,11 +309,13 @@ private fun GuideRow(
             onLongClick = onChannelLongClick,
             modifier = Modifier.width(LOGO_WIDTH.dp).fillMaxHeight()
                 .then(if (focusRequester != null && !anyNow) Modifier.focusRequester(focusRequester) else Modifier)
-                .onFocusChanged { if (it.isFocused) onFocus(null) },
+                .then(if (lastRequester != null && GuideLayout.blocks(row.programmes, from, to, now).isEmpty()) Modifier.focusRequester(lastRequester) else Modifier)
+                .onFocusChanged { if (it.isFocused) onFocus(null, true) },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
         ) {
             ChannelLogo(row.channel.name, row.channel.logoUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)))
             if (row.favourite) Text("♥", color = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+            CatchupBadge(row.channel.archiveDays, Modifier.align(Alignment.BottomStart).padding(4.dp), compact = true)
         }
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 4.dp)) {
             val width = maxWidth
@@ -253,7 +325,7 @@ private fun GuideRow(
                     Text("No guide information", style = MaterialTheme.typography.bodySmall)
                 }
             }
-            blocks.forEach { block ->
+            blocks.forEachIndexed { blockIndex, block ->
                 val p = block.programme
                 val replay = p.stop <= now && Catchup.available(row.channel.archiveDays, p.start, p.stop, now)
                 val reminded = p.start in row.reminderStarts
@@ -265,7 +337,8 @@ private fun GuideRow(
                         .width(width * (block.endFraction - block.startFraction) - 4.dp)
                         .fillMaxHeight()
                         .then(if (focusRequester != null && block.isNow) Modifier.focusRequester(focusRequester) else Modifier)
-                        .onFocusChanged { if (it.isFocused) onFocus(p) },
+                        .then(if (lastRequester != null && blockIndex == blocks.lastIndex) Modifier.focusRequester(lastRequester) else Modifier)
+                        .onFocusChanged { if (it.isFocused) onFocus(p, blockIndex == 0) },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = when {
