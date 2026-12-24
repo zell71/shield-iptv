@@ -247,6 +247,7 @@ fun LiveTvScreen(
         notice = notice,
         restoreFocusKey = restoreKey?.let { playing?.channel?.key ?: it },
         canGoBack = step > EARLIEST_STEP,
+        canGoForward = step < LATEST_STEP,
     )
 
     fun playRow(index: Int) {

@@ -189,12 +189,26 @@ fun GuideGrid(
     onFocusRestored: () -> Unit = {},
     /** Holding Left on a channel's first show goes back this way, one window at a time. */
     onGoBack: (() -> Unit)? = null,
+    /** Holding Right on a channel's last show goes forward the same way. */
+    onGoForward: (() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     // Where focus is: which row, and whether it's on the logo or first show, the left edge.
     var focusedRow by remember { mutableStateOf<Int?>(null) }
     var atLeftEdge by remember { mutableStateOf(false) }
+    var atRightEdge by remember { mutableStateOf(false) }
+    var rightRepeats by remember { mutableIntStateOf(0) }
+    // After going forward, focus lands on that row's first show.
+    var landFirstRow by remember { mutableStateOf<Int?>(null) }
+    val landFirstRequester = remember { FocusRequester() }
+    val landFirstBlocks = landFirstRow?.let { rows.getOrNull(it) }?.let { GuideLayout.blocks(it.programmes, windowStart, windowEnd, now).size } ?: 0
+    LaunchedEffect(landFirstRow, windowStart, landFirstBlocks) {
+        if (landFirstRow == null || landFirstBlocks == 0) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { landFirstRequester.requestFocus() }
+        landFirstRow = null
+    }
     // A Left press at the edge waits to see if it's held. Let go quickly and it moves on as usual.
     var leftPending by remember { mutableStateOf(false) }
     var edgeRepeats by remember { mutableIntStateOf(0) }
@@ -222,6 +236,17 @@ fun GuideGrid(
     }
     Column(
         modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            // Holding Right on the last show: a quick press does nothing there anyway, so no wait is needed.
+            if (e.key == Key.DirectionRight && onGoForward != null && e.type == KeyEventType.KeyDown) {
+                if (!atRightEdge) { rightRepeats = 0; return@onPreviewKeyEvent false }
+                if (e.nativeKeyEvent.repeatCount == 0) rightRepeats = 0
+                else if (++rightRepeats >= HOLD_REPEATS) {
+                    rightRepeats = 0
+                    landFirstRow = focusedRow
+                    onGoForward()
+                }
+                return@onPreviewKeyEvent true
+            }
             if (onGoBack == null || e.key != Key.DirectionLeft) return@onPreviewKeyEvent false
             when (e.type) {
                 KeyEventType.KeyDown -> {
@@ -258,9 +283,11 @@ fun GuideGrid(
                     row, windowStart, windowEnd, now,
                     focusRequester = if (index == restoreIndex) restoreRequester else null,
                     lastRequester = if (index == landRow) landRequester else null,
-                    onFocus = { p, edge ->
+                    firstRequester = if (index == landFirstRow) landFirstRequester else null,
+                    onFocus = { p, edge, last ->
                         focusedRow = index
                         atLeftEdge = edge
+                        atRightEdge = last
                         onShowFocus(index, p)
                     },
                     onClick = { p -> onShowClick(index, p) },
@@ -302,11 +329,12 @@ private fun GuideRow(
     from: Long,
     to: Long,
     now: Long,
-    onFocus: (GuideProgramme?, Boolean) -> Unit,
+    onFocus: (GuideProgramme?, Boolean, Boolean) -> Unit,
     onClick: (GuideProgramme?) -> Unit,
     onChannelLongClick: () -> Unit,
     focusRequester: FocusRequester? = null,
     lastRequester: FocusRequester? = null,
+    firstRequester: FocusRequester? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     // Worked out once per row rather than every time the row is drawn.
@@ -319,7 +347,8 @@ private fun GuideRow(
             modifier = Modifier.width(LOGO_WIDTH.dp).fillMaxHeight()
                 .then(if (focusRequester != null && !anyNow) Modifier.focusRequester(focusRequester) else Modifier)
                 .then(if (lastRequester != null && blocks.isEmpty()) Modifier.focusRequester(lastRequester) else Modifier)
-                .onFocusChanged { if (it.isFocused) onFocus(null, true) },
+                .then(if (firstRequester != null && blocks.isEmpty()) Modifier.focusRequester(firstRequester) else Modifier)
+                .onFocusChanged { if (it.isFocused) onFocus(null, true, blocks.isEmpty()) },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
         ) {
             ChannelLogo(row.channel.name, row.channel.logoUrl, Modifier.fillMaxSize().clip(RoundedCornerShape(6.dp)))
@@ -346,7 +375,8 @@ private fun GuideRow(
                         .fillMaxHeight()
                         .then(if (focusRequester != null && block.isNow) Modifier.focusRequester(focusRequester) else Modifier)
                         .then(if (lastRequester != null && blockIndex == blocks.lastIndex) Modifier.focusRequester(lastRequester) else Modifier)
-                        .onFocusChanged { if (it.isFocused) onFocus(p, blockIndex == 0) },
+                        .then(if (firstRequester != null && blockIndex == 0) Modifier.focusRequester(firstRequester) else Modifier)
+                        .onFocusChanged { if (it.isFocused) onFocus(p, blockIndex == 0, blockIndex == blocks.lastIndex) },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = when {

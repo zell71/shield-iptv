@@ -77,6 +77,7 @@ data class LiveTvState(
     val restoreFocusKey: String? = null,
     /** Whether the guide can go further back than it shows. */
     val canGoBack: Boolean = true,
+    val canGoForward: Boolean = true,
 )
 
 /** The chosen country's categories, for hiding and unhiding in the country picker. */
@@ -160,6 +161,7 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                             restoreFocusKey = state.restoreFocusKey,
                             onFocusRestored = actions.focusRestored,
                             onGoBack = if (state.canGoBack) ({ actions.shiftWindow(-1) }) else null,
+                            onGoForward = if (state.canGoForward) ({ actions.shiftWindow(1) }) else null,
                         )
                     }
                 }
@@ -174,6 +176,8 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                     .background(Color(0xE0202228), RoundedCornerShape(10.dp)).padding(horizontal = 18.dp, vertical = 10.dp),
             )
         }
+        // Back from earlier or later in the guide returns to now first, then leaves as usual.
+        BackHandler(enabled = state.movedFromNow && state.menu == null && !state.countryPickerOpen, onBack = actions.backToNow)
         state.menu?.let { menu ->
             BackHandler(onBack = actions.closeMenu)
             ChannelMenu(menu, actions, Modifier.align(Alignment.Center))
@@ -252,7 +256,7 @@ private fun TimeControls(state: LiveTvState, actions: LiveTvActions) {
         CompactButton("Day ›") { actions.shiftWindow(12) }
         Spacer(Modifier.width(8.dp))
         Text(
-            if (state.movedFromNow) "Shows marked Replay can be watched from the start" else "Hold Left on a channel's first show to go back",
+            if (state.movedFromNow) "Shows marked Replay can be watched from the start. Back returns to now." else "Hold Left or Right at either end of a row to move through time",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
         )
