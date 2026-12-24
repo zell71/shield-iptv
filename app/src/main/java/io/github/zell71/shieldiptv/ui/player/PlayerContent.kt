@@ -26,6 +26,14 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.domain.ChannelVersion
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import io.github.zell71.shieldiptv.ui.common.ignoreHeldOk
 
 data class PlayerOverlayState(
     val channelName: String,
@@ -39,19 +47,40 @@ data class PlayerOverlayState(
     val nowMinutesLeft: Int?,
     val nextTitle: String?,
     val error: String?,
+    /** How far into the show it is, from 0 to 1, and its times, such as "8:00 PM – 9:00 PM". */
+    val nowProgress: Float? = null,
+    val nowTimes: String? = null,
+    val favourite: Boolean = false,
 )
 
-/** Everything drawn over the video: the version badge, the info bar with now and next, and the version list. */
+/** What's open over the video: nothing, the options menu that OK opens, or the list of versions. */
+enum class PlayerPanel { None, Menu, Versions }
+
+class PlayerMenuActions(
+    val openVersions: () -> Unit = {},
+    val toggleFavourite: () -> Unit = {},
+    val backToGuide: () -> Unit = {},
+    val close: () -> Unit = {},
+)
+
+/**
+ * Everything drawn over the video. A short info bar shows when the channel changes. OK opens the
+ * options menu along the bottom, and Versions in it opens the list of versions. Nothing changes
+ * until you pick something.
+ */
 @Composable
 fun BoxScope.PlayerOverlay(
     state: PlayerOverlayState,
     infoVisible: Boolean,
-    pickerOpen: Boolean,
+    panel: PlayerPanel,
     versions: List<ChannelVersion>,
     currentStreamId: String?,
     onPick: (ChannelVersion) -> Unit,
+    menu: PlayerMenuActions = PlayerMenuActions(),
+    /** Screenshots only: draw this menu button as if it had focus. */
+    previewFocusedButton: Int? = null,
 ) {
-    if (state.versionLabel != null && state.versionCount > 1 && !pickerOpen) {
+    if (state.versionLabel != null && state.versionCount > 1 && panel != PlayerPanel.Versions) {
         Text(
             "${state.versionLabel} · ${state.versionPosition}/${state.versionCount}",
             style = MaterialTheme.typography.labelLarge,
@@ -64,39 +93,113 @@ fun BoxScope.PlayerOverlay(
         )
     }
 
-    if (infoVisible && !pickerOpen) {
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
-                .padding(40.dp)
-                .background(Color(0xCC000000), RoundedCornerShape(12.dp))
-                .padding(20.dp),
-        ) {
-            Text(state.channelName, style = MaterialTheme.typography.headlineSmall, color = Color.White)
-            state.categoryName?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDDDDDD)) }
-            state.nowTitle?.let { title ->
-                val left = state.nowMinutesLeft?.let { " · $it min left" } ?: ""
-                Text("Now: $title$left", style = MaterialTheme.typography.bodyLarge, color = Color.White)
-            }
-            state.nextTitle?.let { Text("Next: $it", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDDDDDD)) }
-            val versionHint = if (state.versionCount > 1) " · OK for ${state.versionCount} versions" else ""
-            Text(
-                "${state.channelPosition} of ${state.channelCount} · Up and Down to change channel$versionHint",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFBBBBBB),
-            )
-            state.error?.let { Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodyMedium) }
-        }
-    }
-
-    if (pickerOpen) {
-        VersionPicker(
+    when (panel) {
+        PlayerPanel.Menu -> PlayerMenu(state, menu, previewFocusedButton, Modifier.align(Alignment.BottomCenter))
+        PlayerPanel.Versions -> VersionPicker(
             channelName = state.channelName,
             versions = versions,
             currentStreamId = currentStreamId,
             onPick = onPick,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
+        PlayerPanel.None -> if (infoVisible) InfoBar(state, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+private val bottomShade = Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color(0xF2000000)))
+
+@Composable
+private fun LiveBadge() {
+    Text(
+        "LIVE",
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = Color.Black,
+        modifier = Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+    )
+}
+
+/** The channel and its show, as the info bar and the menu both show them. */
+@Composable
+private fun NowBlock(state: PlayerOverlayState) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LiveBadge()
+        Text(state.channelName, style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1)
+        val extra = listOfNotNull(state.categoryName, state.versionLabel.takeIf { state.versionCount > 1 }).joinToString(" · ")
+        if (extra.isNotEmpty()) Text(extra, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB9BBC0), maxLines = 1)
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(state.nowTitle ?: "No guide information", style = MaterialTheme.typography.headlineMedium, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    Spacer(Modifier.height(10.dp))
+    state.nowProgress?.let { progress ->
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Color(0x40FFFFFF), RoundedCornerShape(2.dp))) {
+            Box(Modifier.fillMaxWidth(progress).height(4.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    Row {
+        val left = state.nowMinutesLeft?.let { "$it min left" }
+        Text(listOfNotNull(state.nowTimes, left).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDDDDDD))
+        Spacer(Modifier.weight(1f))
+        state.nextTitle?.let { Text("Next: $it", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDDDDDD), maxLines = 1) }
+    }
+    state.error?.let {
+        Spacer(Modifier.height(6.dp))
+        Text(it, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun InfoBar(state: PlayerOverlayState, modifier: Modifier) {
+    Column(modifier.fillMaxWidth().background(bottomShade).padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 40.dp)) {
+        NowBlock(state)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "${state.channelPosition} of ${state.channelCount} · Up and Down change channel · OK for options",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF9A9CA2),
+        )
+    }
+}
+
+@Composable
+private fun PlayerMenu(state: PlayerOverlayState, actions: PlayerMenuActions, previewFocused: Int?, modifier: Modifier) {
+    val first = remember { FocusRequester() }
+    Column(
+        modifier.fillMaxWidth().background(bottomShade).ignoreHeldOk()
+            .padding(start = 56.dp, end = 56.dp, top = 120.dp, bottom = 40.dp),
+    ) {
+        NowBlock(state)
+        Spacer(Modifier.height(22.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val versions = if (state.versionCount > 1) "Versions · ${state.versionCount}" else "Versions"
+            MenuButton("☰", versions, previewFocused == 0, actions.openVersions, Modifier.focusRequester(first))
+            MenuButton(if (state.favourite) "★" else "☆", if (state.favourite) "In Favourites" else "Add to Favourites", previewFocused == 1, actions.toggleFavourite)
+            MenuButton("▦", "Guide", previewFocused == 2, actions.backToGuide)
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+@Composable
+private fun MenuButton(icon: String, label: String, forceFocused: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(24.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (forceFocused) Color.White else Color(0x33FFFFFF),
+            contentColor = if (forceFocused) Color.Black else Color.White,
+            focusedContainerColor = Color.White,
+            focusedContentColor = Color.Black,
+        ),
+        scale = ClickableSurfaceDefaults.scale(scale = if (forceFocused) 1.06f else 1f, focusedScale = 1.06f),
+    ) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        }
     }
 }
 
@@ -111,14 +214,18 @@ private fun VersionPicker(
     val currentRow = remember { FocusRequester() }
     Column(
         modifier
-            .width(460.dp)
+            .width(480.dp)
             .fillMaxHeight()
-            .background(Color(0xE6101114))
-            .padding(24.dp),
+            .background(Color(0xF21C1D21))
+            .ignoreHeldOk()
+            .padding(28.dp),
     ) {
-        Text("Versions of $channelName", style = MaterialTheme.typography.titleLarge, color = Color.White)
-        Spacer(Modifier.height(12.dp))
-        LazyColumn {
+        Text("Versions", style = MaterialTheme.typography.titleLarge, color = Color.White)
+        Text(channelName, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB9BBC0))
+        Spacer(Modifier.height(4.dp))
+        Text("Pick one to switch. Back keeps the one that's playing.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF9A9CA2))
+        Spacer(Modifier.height(14.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(versions, key = { _, v -> v.variant.streamId }) { _, version ->
                 val playing = version.variant.streamId == currentStreamId
                 ListItem(
@@ -129,7 +236,7 @@ private fun VersionPicker(
                         Text(listOfNotNull(version.categoryName, version.variant.label).joinToString(" · "))
                     },
                     trailingContent = if (playing) {
-                        { Text("✓") }
+                        { Text("Playing", color = MaterialTheme.colorScheme.primary) }
                     } else {
                         null
                     },

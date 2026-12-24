@@ -175,7 +175,7 @@ fun GuideGrid(
 private fun TimeRuler(from: Long, to: Long, dayLabel: String) {
     Row(Modifier.fillMaxWidth().height(30.dp)) {
         Box(
-            Modifier.width(LOGO_WIDTH.dp).fillMaxHeight().background(Color(0xFF0B0C10), RoundedCornerShape(4.dp)),
+            Modifier.width(LOGO_WIDTH.dp).fillMaxHeight().background(Color(0xFF1C1D21), RoundedCornerShape(4.dp)),
             contentAlignment = Alignment.Center,
         ) { Text(dayLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 4.dp)) {
@@ -186,7 +186,7 @@ private fun TimeRuler(from: Long, to: Long, dayLabel: String) {
                 val end = GuideLayout.fraction(t + 30 * 60_000L, from, to)
                 Box(
                     Modifier.offset(x = width * start).width(width * (end - start) - 4.dp).fillMaxHeight()
-                        .background(Color(0xFF0B0C10), RoundedCornerShape(4.dp))
+                        .background(Color(0xFF1C1D21), RoundedCornerShape(4.dp))
                         .padding(start = 10.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) { Text(timeFormat.format(Date(t)), style = MaterialTheme.typography.labelLarge) }
@@ -240,7 +240,7 @@ private fun GuideRow(
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = when {
-                            block.isNow -> colors.primary.copy(alpha = 0.30f)
+                            block.isNow -> Color(0xFF34363C)
                             replay -> colors.tertiary.copy(alpha = 0.22f)
                             p.stop <= now -> colors.onSurface.copy(alpha = 0.05f)
                             else -> colors.onSurface.copy(alpha = 0.10f)
@@ -250,6 +250,11 @@ private fun GuideRow(
                     ),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.0f),
                 ) {
+                    if (block.isNow) {
+                        // A gold line along the bottom shows how far into the show it is.
+                        val done = ((now - p.start).toFloat() / (p.stop - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(done).height(3.dp).background(colors.primary))
+                    }
                     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center) {
                         Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val left = (block.minutesLeft?.let { " · ${it}m left" } ?: "") +

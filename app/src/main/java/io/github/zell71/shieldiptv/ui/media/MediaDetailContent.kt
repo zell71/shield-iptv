@@ -1,5 +1,7 @@
 package io.github.zell71.shieldiptv.ui.media
 
+import io.github.zell71.shieldiptv.ui.common.PillTabs
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,8 +30,6 @@ import androidx.tv.material3.Button
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
-import androidx.tv.material3.Tab
-import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 
 data class EpisodeRow(
@@ -113,13 +113,13 @@ fun MediaDetailContent(state: MediaDetailState, actions: MediaDetailActions) {
                 }
             }
             if (state.seasons.isNotEmpty()) {
-                TabRow(selectedTabIndex = state.selectedSeason, modifier = Modifier.padding(horizontal = 28.dp)) {
-                    state.seasons.forEachIndexed { i, name ->
-                        Tab(selected = i == state.selectedSeason, onFocus = { actions.selectSeason(i) }, onClick = { actions.selectSeason(i) }) {
-                            Text(name, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.titleSmall)
-                        }
-                    }
-                }
+                PillTabs(
+                    labels = state.seasons,
+                    selectedIndex = state.selectedSeason,
+                    onClick = actions.selectSeason,
+                    onFocus = actions.selectSeason,
+                    modifier = Modifier.padding(horizontal = 28.dp),
+                )
                 LazyColumn(contentPadding = PaddingValues(horizontal = 28.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(state.episodes, key = { it.id }) { e ->
                         ListItem(

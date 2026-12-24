@@ -1,5 +1,11 @@
 package io.github.zell71.shieldiptv.ui.shell
 
+import androidx.compose.foundation.BorderStroke
+import androidx.tv.material3.Border
+import androidx.tv.material3.Glow
+import io.github.zell71.shieldiptv.ui.common.ChosenOutline
+import io.github.zell71.shieldiptv.ui.common.FocusFill
+
 import androidx.compose.ui.text.style.TextOverflow
 
 import androidx.activity.compose.BackHandler
@@ -325,15 +331,21 @@ private fun NavRow(
                 },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(21.dp)),
             colors = ClickableSurfaceDefaults.colors(
-                containerColor = when {
-                    reordering -> colors.primary
+                // The row you're on is a filled light pill; the screen that's showing has an outline.
+                containerColor = if (reordering) colors.primary else Color.Transparent,
+                contentColor = when {
+                    reordering -> colors.onPrimary
                     selected -> Color.White
-                    else -> Color.Transparent
+                    else -> colors.onSurface.copy(alpha = 0.8f)
                 },
-                contentColor = if (selected && !reordering) Color.Black else colors.onSurface.copy(alpha = 0.85f),
-                focusedContainerColor = if (reordering) colors.primary else Color.White,
-                focusedContentColor = if (reordering) Color.White else Color.Black,
+                focusedContainerColor = if (reordering) colors.primary else FocusFill,
+                focusedContentColor = if (reordering) colors.onPrimary else Color.Black,
             ),
+            border = ClickableSurfaceDefaults.border(
+                border = if (selected && !reordering) Border(BorderStroke(2.dp, ChosenOutline), shape = RoundedCornerShape(21.dp)) else Border.None,
+                focusedBorder = Border.None,
+            ),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Color(0x55FFFFFF), 10.dp)),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -95,7 +95,7 @@ private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> 
             .fillMaxWidth()
             .height(270.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF5A2A2A), Color(0xFF2A2F4A), Color(0xFF14161C)))),
+            .background(Brush.linearGradient(listOf(Color(0xFF4A3A1C), Color(0xFF26282D), Color(0xFF1C1D21)))),
     ) {
         ChannelLogo(
             card.channel.name,

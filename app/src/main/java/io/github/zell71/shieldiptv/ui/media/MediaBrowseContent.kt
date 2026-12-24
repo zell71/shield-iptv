@@ -1,5 +1,7 @@
 package io.github.zell71.shieldiptv.ui.media
 
+import io.github.zell71.shieldiptv.ui.common.PillTabs
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Tab
-import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
 
 data class MediaRow(val title: String, val cards: List<MediaCard>, val categoryId: String? = null)
@@ -54,13 +54,7 @@ fun MediaBrowseContent(
             Spacer(Modifier.padding(start = 24.dp))
             if (state.countries.size > 1) {
                 val selected = state.countries.indexOf(state.country).coerceAtLeast(0)
-                TabRow(selectedTabIndex = selected) {
-                    state.countries.forEach { code ->
-                        Tab(selected = code == state.country, onFocus = {}, onClick = { onCountry(code) }) {
-                            Text(code, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.titleSmall)
-                        }
-                    }
-                }
+                PillTabs(labels = state.countries, selectedIndex = selected, onClick = { onCountry(state.countries[it]) })
             }
         }
         Spacer(Modifier.height(12.dp))

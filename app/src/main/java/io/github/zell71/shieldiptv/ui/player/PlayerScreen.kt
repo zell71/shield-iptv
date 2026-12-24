@@ -27,10 +27,18 @@ import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.ui.common.VideoSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import io.github.zell71.shieldiptv.ui.common.isOk
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.Date
 
 /**
  * Full-screen player. Up and Down change channel through the list you came from. Left and Right step
- * through the channel's versions. OK opens the version list. Back returns to the guide, still playing.
+ * through the channel's versions. A press of OK, once you let go, opens the options menu, where
+ * Versions lists the channel's versions. Back closes what's open, then returns to the guide.
  */
 @Composable
 fun PlayerScreen(onBack: () -> Unit) {
@@ -45,7 +53,10 @@ fun PlayerScreen(onBack: () -> Unit) {
 
     var infoVisible by remember { mutableStateOf(true) }
     var infoNonce by remember { mutableIntStateOf(0) }
-    var pickerOpen by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(PlayerPanel.None) }
+    // OK opens the menu when you let go, and only for a press that started here, so the release
+    // can't land on the menu and a press held from the guide doesn't open it.
+    var okPressed by remember { mutableStateOf(false) }
     LaunchedEffect(s.channel.key, s.currentStreamId) { infoVisible = true; infoNonce++ }
     LaunchedEffect(infoNonce) {
         delay(4_000)
@@ -60,11 +71,24 @@ fun PlayerScreen(onBack: () -> Unit) {
     }.collectAsState(initial = emptyList())
     val (current, next) = GuideLayout.nowAndNext(programmes, now)
 
-    BackHandler(enabled = pickerOpen) { pickerOpen = false }
-    BackHandler(enabled = !pickerOpen, onBack = onBack)
+    BackHandler(enabled = panel == PlayerPanel.Versions) { panel = PlayerPanel.Menu }
+    BackHandler(enabled = panel == PlayerPanel.Menu) { panel = PlayerPanel.None }
+    BackHandler(enabled = panel == PlayerPanel.None, onBack = onBack)
+
+    // The menu closes itself after a while with no buttons pressed, like a TV's own.
+    var menuNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(panel, menuNonce) {
+        if (panel == PlayerPanel.Menu) {
+            delay(10_000)
+            panel = PlayerPanel.None
+        }
+    }
+
+    val favourites by remember(s.sourceId) { container.repository.favourites(s.sourceId) }.collectAsState(initial = emptyList())
+    val isFavourite = favourites.any { it.channelKey == s.channel.key }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(pickerOpen) { if (!pickerOpen) focus.requestFocus() }
+    LaunchedEffect(panel) { if (panel == PlayerPanel.None) focus.requestFocus() }
 
     val position = s.versions.indexOfFirst { it.variant.streamId == s.currentStreamId }
     val overlay = PlayerOverlayState(
@@ -79,6 +103,9 @@ fun PlayerScreen(onBack: () -> Unit) {
         nowMinutesLeft = current?.let { ((it.stop - now + 59_999) / 60_000).toInt() },
         nextTitle = next?.title,
         error = s.error,
+        nowProgress = current?.let { ((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f) },
+        nowTimes = current?.let { "${clock.format(Date(it.start))} – ${clock.format(Date(it.stop))}" },
+        favourite = isFavourite,
     )
 
     Box(
@@ -87,14 +114,28 @@ fun PlayerScreen(onBack: () -> Unit) {
             .background(Color.Black)
             .focusRequester(focus)
             .focusable()
+            .onPreviewKeyEvent { event ->
+                if (panel == PlayerPanel.Menu) menuNonce++
+                false
+            }
             .onKeyEvent { event ->
-                if (pickerOpen || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (panel != PlayerPanel.None) return@onKeyEvent false
+                if (event.isOk) {
+                    when (event.type) {
+                        KeyEventType.KeyDown -> if (event.nativeKeyEvent.repeatCount == 0) okPressed = true
+                        KeyEventType.KeyUp -> if (okPressed) {
+                            okPressed = false
+                            panel = PlayerPanel.Menu
+                        }
+                    }
+                    return@onKeyEvent true
+                }
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
                     Key.DirectionUp -> { playback.stepChannel(-1); true }
                     Key.DirectionDown -> { playback.stepChannel(1); true }
                     Key.DirectionLeft -> { playback.stepVersion(-1); infoVisible = true; infoNonce++; true }
                     Key.DirectionRight -> { playback.stepVersion(1); infoVisible = true; infoNonce++; true }
-                    Key.DirectionCenter, Key.Enter -> { pickerOpen = true; true }
                     else -> false
                 }
             },
@@ -103,13 +144,24 @@ fun PlayerScreen(onBack: () -> Unit) {
         PlayerOverlay(
             state = overlay,
             infoVisible = infoVisible || s.error != null,
-            pickerOpen = pickerOpen,
+            panel = panel,
             versions = s.versions,
             currentStreamId = s.currentStreamId,
             onPick = { version ->
                 playback.selectVersion(version.variant.streamId)
-                pickerOpen = false
+                panel = PlayerPanel.None
             },
+            menu = PlayerMenuActions(
+                openVersions = { panel = PlayerPanel.Versions },
+                toggleFavourite = {
+                    val channel = s.channel
+                    container.appScope.launch { container.repository.toggleFavourite(s.sourceId, channel, isFavourite) }
+                },
+                backToGuide = onBack,
+                close = { panel = PlayerPanel.None },
+            ),
         )
     }
 }
+
+private val clock get() = SimpleDateFormat("h:mm a", Locale.getDefault())

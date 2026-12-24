@@ -27,8 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Tab
-import androidx.tv.material3.TabRow
+import io.github.zell71.shieldiptv.ui.common.PillTabs
+import io.github.zell71.shieldiptv.ui.common.ignoreHeldOk
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.domain.CountryGroup
@@ -71,6 +71,8 @@ data class LiveTvState(
     val menu: ChannelMenuState? = null,
     /** A short message after an action, such as "Reminder set". */
     val notice: String? = null,
+    /** Screenshots only: draw this tab as if it had focus. */
+    val previewFocusedTab: Int? = null,
 )
 
 /** The chosen country's categories, for hiding and unhiding in the country picker. */
@@ -113,19 +115,15 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
             GuideHeader(state.focused, state.nowPlaying, preview, actions.openFullScreen)
             Spacer(Modifier.height(12.dp))
             val selectedIndex = state.tabs.indexOfFirst { it.key == state.selectedKey }.coerceAtLeast(0)
-            TabRow(selectedTabIndex = selectedIndex) {
-                state.tabs.forEach { tab ->
-                    Tab(
-                        selected = tab.key == state.selectedKey,
-                        onFocus = {},
-                        onClick = {
-                            if (tab.key == COUNTRY_KEY) actions.openCountryPicker() else actions.selectTab(tab.key)
-                        },
-                    ) {
-                        Text(tab.label, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = MaterialTheme.typography.titleSmall)
-                    }
-                }
-            }
+            PillTabs(
+                labels = state.tabs.map { it.label },
+                selectedIndex = selectedIndex,
+                onClick = { i ->
+                    val tab = state.tabs[i]
+                    if (tab.key == COUNTRY_KEY) actions.openCountryPicker() else actions.selectTab(tab.key)
+                },
+                previewFocusedIndex = state.previewFocusedTab,
+            )
             Spacer(Modifier.height(8.dp))
             TimeControls(state, actions)
             Spacer(Modifier.height(8.dp))
@@ -177,7 +175,7 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
 @Composable
 private fun CountryPicker(state: LiveTvState, actions: LiveTvActions, modifier: Modifier) {
     Column(
-        modifier.width(360.dp).fillMaxHeight().background(Color(0xFF141519), RoundedCornerShape(16.dp)).padding(16.dp),
+        modifier.width(360.dp).fillMaxHeight().background(Color(0xFF1A1B1F), RoundedCornerShape(16.dp)).ignoreHeldOk().padding(16.dp),
     ) {
         Text("Countries", style = MaterialTheme.typography.titleLarge)
         Text("Hold OK on a country to pin it to the top", style = MaterialTheme.typography.bodySmall)
@@ -266,7 +264,7 @@ private fun CompactButton(label: String, highlighted: Boolean = false, onClick: 
 @Composable
 private fun ChannelMenu(menu: ChannelMenuState, actions: LiveTvActions, modifier: Modifier) {
     Column(
-        modifier.width(440.dp).background(Color(0xFF141519), RoundedCornerShape(16.dp)).padding(18.dp),
+        modifier.width(440.dp).background(Color(0xFF1A1B1F), RoundedCornerShape(16.dp)).ignoreHeldOk().padding(18.dp),
     ) {
         Text(menu.channelName, style = MaterialTheme.typography.titleLarge, maxLines = 1)
         Spacer(Modifier.height(8.dp))

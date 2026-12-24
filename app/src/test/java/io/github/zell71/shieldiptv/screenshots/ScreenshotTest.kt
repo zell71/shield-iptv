@@ -23,6 +23,7 @@ import io.github.zell71.shieldiptv.ui.live.guideTabs
 import io.github.zell71.shieldiptv.ui.player.FakeVideo
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlay
 import io.github.zell71.shieldiptv.ui.player.PlayerOverlayState
+import io.github.zell71.shieldiptv.ui.player.PlayerPanel
 import io.github.zell71.shieldiptv.ui.media.MediaBrowseContent
 import io.github.zell71.shieldiptv.ui.media.MediaGridContent
 import io.github.zell71.shieldiptv.ui.media.card
@@ -161,7 +162,7 @@ class ScreenshotTest {
                     error = null,
                 ),
                 infoVisible = true,
-                pickerOpen = true,
+                panel = PlayerPanel.Versions,
                 versions = versions,
                 currentStreamId = versions[1].variant.streamId,
                 onPick = {},
@@ -186,12 +187,54 @@ class ScreenshotTest {
                     nowMinutesLeft = 20,
                     nextTitle = "Home and Away",
                     error = null,
+                    nowProgress = 0.67f,
+                    nowTimes = "6:00 PM – 7:00 PM",
                 ),
                 infoVisible = true,
-                pickerOpen = false,
+                panel = PlayerPanel.None,
                 versions = emptyList(),
                 currentStreamId = ch.variants.first().streamId,
                 onPick = {},
+            )
+        }
+    }
+
+    @Test fun playerMenu() = shot("30-player-menu") {
+        Box(Modifier.fillMaxSize()) {
+            FakeVideo("Live video")
+            PlayerOverlay(
+                state = PlayerOverlayState(
+                    channelName = "UK: SAMPLE SPORTS NEWS",
+                    categoryName = "UK| SPORTS HD/RAW",
+                    versionLabel = "RAW",
+                    versionPosition = 2,
+                    versionCount = 3,
+                    channelPosition = 4,
+                    channelCount = 26,
+                    nowTitle = "Sports News Live",
+                    nowMinutesLeft = 35,
+                    nextTitle = "The Debate",
+                    error = null,
+                    nowProgress = 0.42f,
+                    nowTimes = "8:00 PM – 9:00 PM",
+                    favourite = true,
+                ),
+                infoVisible = false,
+                panel = PlayerPanel.Menu,
+                versions = emptyList(),
+                currentStreamId = null,
+                onPick = {},
+                previewFocusedButton = 0,
+            )
+        }
+    }
+
+    @Test fun guideTabFocus() = shot("31-guide-tab-focus") {
+        AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            LiveTvContent(
+                state = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true).copy(previewFocusedTab = 2),
+                actions = LiveTvActions(),
+                preview = { FakeVideo("7mate") },
             )
         }
     }
