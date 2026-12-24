@@ -1,5 +1,7 @@
 package io.github.zell71.shieldiptv.ui.shell
 
+import androidx.compose.ui.text.style.TextOverflow
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -169,12 +171,19 @@ fun SideNav(
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
             ) {
-                Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     if (shown.expanded) {
-                        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1,
-                            modifier = Modifier.weight(1f, fill = false))
-                        if (playlists.size > 1) Text("  ▾", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.weight(1f))
+                        // A long playlist name is cut with an ellipsis, so the arrow and the clock always fit.
+                        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1,
+                                softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (playlists.size > 1) Text("  ▾", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), style = MaterialTheme.typography.titleSmall)
                     } else {
                         Text(title.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
