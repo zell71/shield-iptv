@@ -46,7 +46,7 @@ GOOGLE_OAUTH_CLIENT_SECRET=your-client-secret
 - The last five saved copies are kept, and Settings > Account can restore an older one.
 - When two TVs change the same setting, the newer change wins. Watch history is combined.
 - Signing out revokes the TV's access with Google and deletes its key and tokens. You can also remove your playlists from that TV.
-- Your brother signs in with his own Google account and has his own passphrase and settings. Nobody else's sign-in is used.
+- Each person signs in with their own Google account and has their own passphrase and settings.
 
 ## Test on a Fire TV Stick
 
@@ -54,7 +54,7 @@ The app runs on Fire TV devices with Fire OS 7 or 8 (Android 9 or 11). It doesn'
 
 1. On the Fire TV Stick, open Settings > My Fire TV > About and select the device name seven times to turn on Developer options.
 2. In Settings > My Fire TV > Developer options, turn on Install unknown apps for Downloader (install the free Downloader app from the Amazon Appstore first).
-3. Get the APK from the repository's Releases page (test builds are pre-releases named test-...). The repository is private, so either sign in to GitHub in Downloader's browser and open the release, or download the APK on your phone and send it to the Fire TV Stick with an app such as Send Files to TV.
+3. In Downloader, open the APK's address from the repository's Releases page (test builds are pre-releases named test-...).
 4. Open the APK and press Install. The app appears under Your Apps as Shield IPTV.
 
-To make a new test build, create a pre-release whose tag starts with `test-` on the Releases page (or push such a tag). The build attaches the debug APK to it.
+To make a new test build, create a pre-release on main whose tag starts with `test-` on the Releases page. The build attaches the debug APK to it a few minutes later.

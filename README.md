@@ -1,33 +1,52 @@
 # Shield IPTV
 
-A personal Android TV app for the NVIDIA Shield that plays IPTV from Xtream Codes and M3U sources.
+An IPTV player for Android TV, built for the NVIDIA Shield and also running on Google TV boxes and Fire TV. You add your own Xtream or M3U playlists; the app includes no channels or content.
 
-It pairs a Plex-style home screen (Live now banner, Continue watching, favourite and most-watched channels, trending movies and series) with a readable TV guide grid and tidy channel categories. No paywalled features: the playlist and guide refresh every time the app opens.
+![Home screen](https://raw.githubusercontent.com/zell71/shield-iptv/screenshots/main/1-home.png)
 
-## Status
+## Features
 
-Phases 1 to 6 are built: live TV with a guide, movies and series, search, catch-up and reminders. Phase 7 adds optional Google sign-in with encrypted settings sync, and phase 8 is the security review. The full plan is in [docs/PLAN.md](docs/PLAN.md), and build and install steps are in [docs/SETUP.md](docs/SETUP.md).
+- **Home:** a Live now panel from your favourite channels, plus Continue watching, Recently watched and Most watched rows you can reorder.
+- **TV guide:** show details and a live preview at the top, and tabs for country, favourites, categories and your own groups.
+- **Tidy categories:** the HD, RAW, HEVC and 4K copies of a channel merged into one, with a list to switch between them.
+- **Catch-up:** go back up to a week in the guide and replay shows on channels your provider keeps.
+- **Movies and series:** Continue watching, Recently added, and Top 10, Popular and Coming soon rows from TMDB, matched to your playlist.
+- **Search** across channels, movies and series, and **reminders** for shows that haven't started.
+- **Sign-in and sync (optional):** sign in with Google using a code on the TV, and your settings follow you to other TVs, encrypted before they leave the device.
+- **Free:** no paid features and no ads, and the playlist and guide refresh in the background.
 
-## Planned stack
+| Guide | Movies | Series |
+| --- | --- | --- |
+| ![Guide](https://raw.githubusercontent.com/zell71/shield-iptv/screenshots/main/2-guide.png) | ![Movies](https://raw.githubusercontent.com/zell71/shield-iptv/screenshots/main/16-movies-top-10.png) | ![Series](https://raw.githubusercontent.com/zell71/shield-iptv/screenshots/main/12-series-detail.png) |
 
-- Kotlin, Jetpack Compose with Compose for TV
-- Media3 ExoPlayer for playback
-- Room (SQLite) for channels, guide, history and search
-- OkHttp, Retrofit and kotlinx.serialization for the Xtream API
-- WorkManager and coroutines for refresh
-- TMDB (and later Trakt) for Trending and Popular rows
+Screenshots use made-up sample data.
 
-## Build phases
+## Install
 
-1. Set up the project and sideload to the Shield
-2. Sources, live playback and category cleanup
-3. Guide grid, refresh on launch and home rows
-4. On-demand movies and series
-5. TMDB and Trakt discovery rows
-6. Polish: catch-up, multiple sources, custom groups, reminders
-7. Google sign-in and encrypted settings sync between TVs
-8. Security review
+There's no app store listing yet. Test builds are on the [Releases](https://github.com/zell71/shield-iptv/releases) page, and the steps to sideload them on a Shield or a Fire TV Stick are in [docs/SETUP.md](docs/SETUP.md).
 
-## Secrets
+Pictures for movies and series come from your provider first, then from TMDB with your own free API key (Settings > Pictures), then TVmaze.
 
-Provider logins and API keys are entered on the device and stored encrypted with Android Keystore. They never go in this repository. `local.properties` and any `secrets.properties` file are ignored by git. The Google sign-in client details come from `secrets.properties` or GitHub secrets, never from the code. See [docs/SECURITY.md](docs/SECURITY.md) for the full list of protections.
+## Build
+
+Every push builds the app on GitHub Actions. To build it yourself, open the project in Android Studio, or run:
+
+```
+./gradlew assembleDebug
+```
+
+Google sign-in is optional and needs your own Google Cloud client. The steps are in [docs/SETUP.md](docs/SETUP.md).
+
+## Built with
+
+Kotlin, Jetpack Compose for TV, Media3 ExoPlayer, Room, OkHttp, WorkManager and Coil. The design notes are in [docs/PLAN.md](docs/PLAN.md).
+
+## Privacy and security
+
+Logins and keys are encrypted with the Android Keystore, and nothing leaves the device unencrypted. Sync stays off unless you sign in, and it only uses your own Google Drive. The details are in [docs/SECURITY.md](docs/SECURITY.md). Provider logins, API keys and signing keys never go in this repository.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. TV show data from TVmaze, licensed CC BY-SA.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).

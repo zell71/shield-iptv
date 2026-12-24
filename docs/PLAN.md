@@ -1,18 +1,18 @@
-# IPTV app for the Shield: project plan
+# Shield IPTV: design notes
 
-Plan dated 23 December 2026. The working copy lives in a Claude Doc; this file is a snapshot of it.
+The design behind the app, first written in December 2026.
 
 ## Goals and scope
 
-Build a personal Android TV app for the NVIDIA Shield that pairs a Plex-style home screen and a readable guide grid with tidy channel categories, with no paywalled features.
+An Android TV app for the NVIDIA Shield, other Android TV boxes and Fire TV devices that pairs a Plex-style home screen and a readable guide grid with tidy channel categories, with no paywalled features.
 
-- **Home screen like UHF:** opens on a Live now banner, then rows for what you watched last, your favourite channels with what’s on, your most-watched channels, and trending movies and series.
-- **A guide grid you can read:** channels down, time across, with logos and catch-up markers, like UHF’s guide.
+- **Home screen:** opens on a Live now banner, then rows for what you watched last, your favourite channels with what’s on, your most-watched channels, and trending movies and series.
+- **A guide grid you can read:** channels down, time across, with logos and catch-up markers.
 - **Categories that make sense:** the provider’s long, messy category list cleaned up, with the HD, RAW, HEVC and 4K copies merged and room for your own groups.
 - **Your sources, refreshed for free:** several IPTV providers, including Xtream logins, with the playlist and guide refreshed every time the app opens.
-- **On demand with discovery:** browse the provider’s movies and series, with Trending and Popular rows like Plex and Overseerr.
+- **On demand with discovery:** browse the provider’s movies and series, with Trending and Popular rows.
 
-**In scope:** Android TV on the Shield (Google TV and other Android TV boxes should work too). **Out of scope for now:** iPhone and iPad, since UHF already covers them. UHF and TV Mate are references for the features you like; the app is built from scratch, not copied or reverse engineered.
+**In scope:** Android TV on the Shield, other Android TV and Google TV boxes, and Fire TV. **Out of scope for now:** phones and tablets. Other IPTV players were used as references for features; the app is built from scratch, not copied or reverse engineered. It includes no channels or content: you add your own playlists.
 
 ## Features
 
@@ -91,7 +91,7 @@ Above the rows sits a Live now banner that cycles through what’s on your favou
 
 ### Popular and Trending rows (TMDB)
 
-Xtream doesn’t send any popularity data, but most movies and series in its lists carry a TMDB number. That makes TMDB, the same source Plex and Overseerr use, the likely way UHF builds these rows, and the way this app will.
+Xtream doesn’t send any popularity data, but most movies and series in its lists carry a TMDB number. That makes TMDB, which many media apps use, the way this app builds these rows.
 
 1. Fetch TMDB’s lists: trending movies and TV this week, popular movies and TV, and upcoming movies for Australia.
 2. Keep only the titles your provider has, matched on TMDB number, in TMDB’s order.
@@ -99,7 +99,7 @@ Xtream doesn’t send any popularity data, but most movies and series in its lis
 
 TMDB is free for non-commercial use. It needs your own API key, and the app must credit TMDB with its logo and notice in an About screen.
 
-UHF’s own release notes say it builds these rows from Trakt lists and TMDB feeds, matched to your playlist, which backs this up. Trakt lists can come later as a second feed, matched the same way, with a free Trakt API app.
+Trakt lists can come later as a second feed, matched the same way, with a free Trakt API app.
 
 ## Tech stack
 
@@ -114,7 +114,7 @@ Kotlin with Compose for TV and Media3 holds up: both are Google’s current, sta
 | Database | Room (SQLite) | Channels, guide, history and fast full-text search |
 | Background work | Kotlin coroutines and WorkManager | Parallel refresh on launch, timed refresh later |
 | Images | Coil | Logos and posters with a disk cache |
-| Secrets | Android Keystore with encrypted DataStore | Keeps provider logins and API keys encrypted on the Shield |
+| Secrets | Android Keystore | Keeps provider logins and API keys encrypted on the device |
 
 For older audio formats some channels use, the Media3 FFmpeg audio extension can be added later if a channel plays with no sound.
 
@@ -127,11 +127,11 @@ Everything lives in a local database on the Shield, and your Xtream username and
 - **Connection limits:** the app stops one stream before starting the next, so it stays inside your plan’s allowed connections.
 - **What’s stored:** sources, categories and your cleanup rules, channels, guide programmes, movies, series and episodes, favourites, watch history, and saved TMDB matches.
 - **Size:** the guide keeps only its window (about 3 days ahead), and history older than 90 days is trimmed.
-- **Backup:** settings, favourites and category rules can be exported to a file without the logins.
+- **Sync:** optional, encrypted on the TV, and kept in each person's own Google Drive app folder (see SECURITY.md).
 
 ## Build plan
 
-Six phases take it from a blank project to the full app, with a usable live TV app at the end of phase 3.
+Eight phases take it from a blank project to the full app, with a usable live TV app at the end of phase 3.
 
 1. **Set up:** create the Android Studio project and sideload a test build to the Shield over the network.
 2. **Sources and live playback:** add an Xtream source, import categories and channels, play a channel, flip channels with the remote, and apply the category cleanup.
@@ -139,26 +139,8 @@ Six phases take it from a blank project to the full app, with a usable live TV a
 4. **On demand:** Movies and Series tabs with Continue watching, Recently added, category rows and resume.
 5. **Discovery:** TMDB Trending, Popular and Coming soon rows, matched to your provider, then Trakt lists.
 6. **Polish:** catch-up, more than one source at a time, your own groups, a timed background refresh and reminders.
-
-## Your steps and open questions
-
-A few setup steps are yours, and some choices are yours to make before phase 2.
-
-**Steps for you**
-
-- [ ] Install Android Studio on your computer.
-- [ ] On the Shield, turn on Developer options and Network debugging so test builds can be installed.
-- [ ] Create a private GitHub repository for the code when you’re ready to start.
-- [ ] Before phase 5, make a free TMDB account and request an API key, and a Trakt API app if you want Trakt lists.
-
-**Open questions**
-
-- What exactly bugs you about the categories: the names, the quality copies, how many there are, or how they’re laid out?
-- Does your provider’s guide come from its own `xmltv.php`, or a separate guide link?
-- With several sources, should the same channel be merged across them, or kept apart under each source?
-- Should Coming soon show only titles your provider already has, or upcoming releases too?
-- Does your provider offer catch-up on any channels?
-- How do you want to build it: me writing the code in your repository with you testing on the Shield, or you coding with my help?
+7. **Sign-in and sync:** Google sign-in with a code on the TV, and encrypted settings sync between TVs.
+8. **Security review:** secret scanning, encrypted storage, locked-down release builds.
 
 ## Sources
 
@@ -167,4 +149,3 @@ A few setup steps are yours, and some choices are yours to make before phase 2.
 - [TMDB API FAQ: free non-commercial use and attribution](https://developer.themoviedb.org/docs/faq)
 - [Compose for TV releases](https://developer.android.com/jetpack/androidx/releases/tv)
 - [Media3 1.10 release notes](https://android-developers.googleblog.com/2026/03/media3-110-is-out.html)
-- UHF screenshots you sent on Dec 23, used as a layout reference only

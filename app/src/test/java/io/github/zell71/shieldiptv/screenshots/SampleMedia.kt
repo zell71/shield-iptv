@@ -65,7 +65,7 @@ object SampleMedia {
 
     val search = SearchState(
         query = "night",
-        playlist = "Pulse",
+        playlist = "My IPTV",
         channels = listOf(
             SearchChannel("Night Owl TV", null, null),
             SearchChannel("Nightline News", null, null),
@@ -86,7 +86,7 @@ object SampleMedia {
         ),
     )
 
-    val playlists = listOf(PlaylistChoice(1, "Pulse", "xtream"), PlaylistChoice(2, "Sydney free-to-air (test)", "m3u"))
+    val playlists = listOf(PlaylistChoice(1, "My IPTV", "xtream"), PlaylistChoice(2, "Sydney free-to-air (test)", "m3u"))
 
     val movie = movies("dr", 0).first()
     val movieDetails = MovieDetails(

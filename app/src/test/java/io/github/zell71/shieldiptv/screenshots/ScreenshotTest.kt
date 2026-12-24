@@ -286,7 +286,7 @@ class ScreenshotTest {
         AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             LiveTvContent(
                 state = LiveTvState(
-                    sources = listOf(1L to "Pulse"), sourceId = 1L, countries = SampleData.groups, country = "UK",
+                    sources = listOf(1L to "My IPTV"), sourceId = 1L, countries = SampleData.groups, country = "UK",
                     countryPickerOpen = false,
                     tabs = guideTabs(SampleData.groups, "UK", favouritesOnly = false, groups = listOf(7L to "Sport", 8L to "Kids")),
                     selectedKey = FAVOURITES_KEY, rows = rows, windowStart = pastStart, windowEnd = windowStart,
@@ -310,7 +310,7 @@ class ScreenshotTest {
         AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             LiveTvContent(
                 state = LiveTvState(
-                    sources = listOf(1L to "Pulse"), sourceId = 1L, countries = SampleData.groups, country = "UK",
+                    sources = listOf(1L to "My IPTV"), sourceId = 1L, countries = SampleData.groups, country = "UK",
                     countryPickerOpen = false,
                     tabs = guideTabs(SampleData.groups, "UK", favouritesOnly = false, groups = listOf(7L to "Sport", 8L to "Kids")),
                     selectedKey = FAVOURITES_KEY, rows = rows, windowStart = windowStart, windowEnd = windowEnd,
@@ -389,7 +389,7 @@ class ScreenshotTest {
 
     @Test fun accountEnterPassphrase() = account(
         "26-account-enter-passphrase",
-        SyncUiState(SyncPhase.Passphrase, email = "brother@example.com", existingProfile = true,
+        SyncUiState(SyncPhase.Passphrase, email = "second@example.com", existingProfile = true,
             error = "That passphrase doesn't match the one set for this account."),
     )
 
