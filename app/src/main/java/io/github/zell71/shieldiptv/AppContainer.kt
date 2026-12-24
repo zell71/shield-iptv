@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 
-const val USER_AGENT = "ShieldIPTV/0.7 (Android TV)"
+const val USER_AGENT = "ShieldIPTV/${BuildConfig.VERSION_NAME} (Android TV)"
 
 /** Hand-wired app objects. Small enough that a DI library isn't worth it yet. */
 class AppContainer(context: Context) {
@@ -43,6 +43,11 @@ class AppContainer(context: Context) {
             chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
         }
         .build()
+
+    /** For logos and posters: their own disk cache, so the HTTP cache keeps room for guides. */
+    val imageHttp: OkHttpClient by lazy {
+        http.newBuilder().cache(null).readTimeout(20, TimeUnit.SECONDS).build()
+    }
 
     // Not released yet, so a schema change simply starts the database fresh.
     private val db = Room.databaseBuilder(context, AppDatabase::class.java, "shield-iptv.db")

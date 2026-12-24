@@ -7,6 +7,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import io.github.zell71.shieldiptv.USER_AGENT
@@ -22,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 data class NowPlaying(
@@ -58,7 +60,9 @@ class PlaybackController(
     val player: ExoPlayer
         get() = exo ?: buildPlayer().also { exo = it }
 
-    fun play(sourceId: Long, channels: List<MergedChannel>, index: Int) {
+    fun play(sourceId: Long, channels: List<MergedChannel>, index: Int) = play(sourceId, channels, index, startDelayMs = 0)
+
+    private fun play(sourceId: Long, channels: List<MergedChannel>, index: Int, startDelayMs: Long) {
         if (channels.isEmpty()) return
         endWatch()
         val safeIndex = index.coerceIn(0, channels.lastIndex)
@@ -69,6 +73,12 @@ class PlaybackController(
         watchStartedAt = System.currentTimeMillis()
         loadJob?.cancel()
         loadJob = main.launch {
+            if (startDelayMs > 0) {
+                // While you flick through channels, only the one you stop on is opened. Many
+                // providers allow one stream at a time, and each open costs a TV box time.
+                exo?.stop()
+                delay(startDelayMs)
+            }
             startCurrent()
             val all = runCatching { repository.versionsOf(sourceId, channel, channel.countryCode) }.getOrNull()
             val now = _state.value ?: return@launch
@@ -81,7 +91,7 @@ class PlaybackController(
 
     fun stepChannel(delta: Int) {
         val s = _state.value ?: return
-        play(s.sourceId, s.channels, (s.index + delta + s.channels.size) % s.channels.size)
+        play(s.sourceId, s.channels, (s.index + delta + s.channels.size) % s.channels.size, startDelayMs = ZAP_DELAY_MS)
     }
 
     fun stepVersion(delta: Int) {
@@ -138,17 +148,29 @@ class PlaybackController(
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(8_000)
+            .setReadTimeoutMs(15_000)
+        // Live TV starts once a second of video is in, instead of the default two and a half, and
+        // keeps at most 30 seconds ahead so a small TV box doesn't run short of memory.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(10_000, 30_000, 1_000, 2_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(http))
+            .setLoadControl(loadControl)
             .build()
             .also { p ->
                 p.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         _state.value = _state.value?.copy(
-                            error = "This version didn't play (${error.errorCodeName}). Press OK to try another."
+                            error = "This version didn't play (${error.errorCodeName}). Press OK, then Versions, to try another."
                         )
                     }
                 })
             }
     }
 }
+
+/** How long a channel has to stay picked while flicking through before it's opened. */
+private const val ZAP_DELAY_MS = 400L

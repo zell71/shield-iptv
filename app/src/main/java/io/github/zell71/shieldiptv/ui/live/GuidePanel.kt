@@ -82,7 +82,14 @@ data class FocusedShow(
     val note: String? = null,
 )
 
-private val timeFormat get() = SimpleDateFormat("h:mm a", Locale.getDefault())
+/** One formatter, made again only if the time zone changes, rather than two for every show drawn. */
+private var cachedFormat: Pair<String, SimpleDateFormat>? = null
+private val timeFormat: SimpleDateFormat
+    get() {
+        val zone = java.util.TimeZone.getDefault().id
+        cachedFormat?.let { (z, f) -> if (z == zone) return f }
+        return SimpleDateFormat("h:mm a", Locale.getDefault()).also { cachedFormat = zone to it }
+    }
 private const val LOGO_WIDTH = 120
 
 /** The top half: the focused show's details on the left, the live window on the right. */
@@ -302,14 +309,16 @@ private fun GuideRow(
     lastRequester: FocusRequester? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val anyNow = GuideLayout.blocks(row.programmes, from, to, now).any { it.isNow }
+    // Worked out once per row rather than every time the row is drawn.
+    val blocks = remember(row.programmes, from, to, now) { GuideLayout.blocks(row.programmes, from, to, now) }
+    val anyNow = blocks.any { it.isNow }
     Row(Modifier.fillMaxWidth().height(64.dp)) {
         Surface(
             onClick = { onClick(null) },
             onLongClick = onChannelLongClick,
             modifier = Modifier.width(LOGO_WIDTH.dp).fillMaxHeight()
                 .then(if (focusRequester != null && !anyNow) Modifier.focusRequester(focusRequester) else Modifier)
-                .then(if (lastRequester != null && GuideLayout.blocks(row.programmes, from, to, now).isEmpty()) Modifier.focusRequester(lastRequester) else Modifier)
+                .then(if (lastRequester != null && blocks.isEmpty()) Modifier.focusRequester(lastRequester) else Modifier)
                 .onFocusChanged { if (it.isFocused) onFocus(null, true) },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(6.dp)),
         ) {
@@ -319,7 +328,6 @@ private fun GuideRow(
         }
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 4.dp)) {
             val width = maxWidth
-            val blocks = GuideLayout.blocks(row.programmes, from, to, now)
             if (blocks.isEmpty()) {
                 Box(Modifier.fillMaxSize().background(colors.onSurface.copy(alpha = 0.06f), RoundedCornerShape(6.dp)).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
                     Text("No guide information", style = MaterialTheme.typography.bodySmall)

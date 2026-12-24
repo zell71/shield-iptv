@@ -37,6 +37,8 @@ import io.github.zell71.shieldiptv.domain.WatchEvent
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,8 +67,20 @@ class SourceRepository(
     fun channels(sourceId: Long, categoryIds: List<String>) = db.channels().observeChannels(sourceId, categoryIds)
     fun categoryPrefs(sourceId: Long) = db.channels().observePrefs(sourceId)
 
-    fun programmes(sourceId: Long, guideIds: List<String>, from: Long, to: Long): Flow<List<GuideProgramme>> =
-        db.guide().observeProgrammes(sourceId, guideIds.take(900), from, to).map { rows -> rows.map { it.toGuide() } }
+    /**
+     * Older Android allows about 999 values in one query, so a big category is asked for in parts
+     * and put back together, rather than leaving channels past the first 900 without a guide.
+     */
+    fun programmes(sourceId: Long, guideIds: List<String>, from: Long, to: Long): Flow<List<GuideProgramme>> {
+        val parts = guideIds.distinct().chunked(900).map { ids ->
+            db.guide().observeProgrammes(sourceId, ids, from, to).map { rows -> rows.map { it.toGuide() } }
+        }
+        return when (parts.size) {
+            0 -> flowOf(emptyList())
+            1 -> parts.single()
+            else -> combine(parts) { lists -> lists.flatMap { it } }
+        }
+    }
 
     fun favourites(sourceId: Long) = db.guide().observeFavourites(sourceId)
 

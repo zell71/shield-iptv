@@ -1,6 +1,11 @@
 package io.github.zell71.shieldiptv.data.remote
 
+import java.io.InputStream
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.DecodeSequenceMode
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -48,14 +53,18 @@ object XtreamParser {
         )
     }
 
-    fun parseCategories(body: String): List<XtreamCategory> =
-        objects(body).mapNotNull { o ->
+    fun parseCategories(body: String): List<XtreamCategory> = parseCategories(objects(body.byteInputStream()))
+
+    fun parseCategories(items: Sequence<JsonObject>): List<XtreamCategory> =
+        items.mapNotNull { o ->
             val id = o.str("category_id") ?: return@mapNotNull null
             XtreamCategory(id, o.str("category_name")?.takeIf { it.isNotBlank() } ?: id)
-        }
+        }.toList()
 
-    fun parseStreams(body: String): List<XtreamStream> =
-        objects(body).mapIndexedNotNull { index, o ->
+    fun parseStreams(body: String): List<XtreamStream> = parseStreams(objects(body.byteInputStream()))
+
+    fun parseStreams(items: Sequence<JsonObject>): List<XtreamStream> =
+        items.mapIndexedNotNull { index, o ->
             val id = o.str("stream_id") ?: return@mapIndexedNotNull null
             XtreamStream(
                 streamId = id,
@@ -67,12 +76,22 @@ object XtreamParser {
                 hasArchive = o.str("tv_archive") == "1",
                 archiveDays = if (o.str("tv_archive") == "1") o.str("tv_archive_duration")?.toIntOrNull()?.coerceIn(0, 30) ?: 1 else 0,
             )
-        }
+        }.toList()
 
-    private fun objects(body: String): List<JsonObject> {
-        val element = json.parseToJsonElement(body)
-        return (element as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
-    }
+    /**
+     * Reads a reply one item at a time as it downloads, so a list of tens of thousands of channels
+     * or movies never sits in memory as one big text and tree. Anything that isn't a list of
+     * objects, such as {} for an empty account, comes out as no items.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    fun objects(input: InputStream): Sequence<JsonObject> =
+        json.decodeToSequence<JsonElement>(input, DecodeSequenceMode.AUTO_DETECT).flatMap { element ->
+            when (element) {
+                is JsonArray -> element.asSequence().mapNotNull { it as? JsonObject }
+                is JsonObject -> sequenceOf(element)
+                else -> emptySequence()
+            }
+        }
 }
 
 internal fun JsonObject.str(key: String): String? = when (val value = this[key]) {

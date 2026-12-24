@@ -71,7 +71,9 @@ data class SeriesDetails(
 object MediaParser {
     private val json = Json { isLenient = true; ignoreUnknownKeys = true }
 
-    fun parseMovies(body: String): List<XtreamMovie> = objects(body).mapNotNull { o ->
+    fun parseMovies(body: String): List<XtreamMovie> = parseMovies(XtreamParser.objects(body.byteInputStream()))
+
+    fun parseMovies(items: Sequence<JsonObject>): List<XtreamMovie> = items.mapNotNull { o ->
         val id = o.str("stream_id") ?: return@mapNotNull null
         XtreamMovie(
             streamId = id,
@@ -83,9 +85,11 @@ object MediaParser {
             extension = o.str("container_extension")?.takeIf { it.isNotBlank() } ?: "mp4",
             tmdbId = (o.str("tmdb") ?: o.str("tmdb_id"))?.takeIf { it.isNotBlank() && it != "0" },
         )
-    }
+    }.toList()
 
-    fun parseSeries(body: String): List<XtreamSeries> = objects(body).mapNotNull { o ->
+    fun parseSeries(body: String): List<XtreamSeries> = parseSeries(XtreamParser.objects(body.byteInputStream()))
+
+    fun parseSeries(items: Sequence<JsonObject>): List<XtreamSeries> = items.mapNotNull { o ->
         val id = o.str("series_id") ?: return@mapNotNull null
         XtreamSeries(
             seriesId = id,
@@ -100,7 +104,7 @@ object MediaParser {
             updatedAt = o.str("last_modified")?.toLongOrNull()?.times(1000),
             tmdbId = (o.str("tmdb") ?: o.str("tmdb_id"))?.takeIf { it.isNotBlank() && it != "0" },
         )
-    }
+    }.toList()
 
     fun parseMovieInfo(body: String): MovieDetails {
         val root = json.parseToJsonElement(body) as? JsonObject ?: throw SourceException("The movie details couldn't be read")

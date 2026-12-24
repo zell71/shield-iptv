@@ -58,3 +58,33 @@ The app runs on Fire TV devices with Fire OS 7 or 8 (Android 9 or 11). It doesn'
 4. Open the APK and press Install. The app appears under Your Apps as Shield IPTV.
 
 To make a new test build, create a pre-release on main whose tag starts with `test-` on the Releases page. The build attaches the debug APK to it a few minutes later.
+
+## A signing key, so updates install over the old version
+
+Android only installs a new APK over an old one when both are signed with the same key. Without a
+key of your own, each GitHub build is signed with a throwaway key, so you have to uninstall first
+and lose your playlists. Make one key, once, on a computer with Java installed:
+
+```
+keytool -genkeypair -v -keystore shield-iptv-release.jks -alias shield-iptv \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 shield-iptv-release.jks > shield-iptv-release.b64
+```
+
+On a Mac, use `base64 -i shield-iptv-release.jks -o shield-iptv-release.b64`.
+
+Then add four secrets in the repository's Settings > Secrets and variables > Actions:
+
+| Secret | What goes in it |
+| --- | --- |
+| `RELEASE_KEYSTORE_B64` | Everything in `shield-iptv-release.b64` |
+| `RELEASE_STORE_PASSWORD` | The keystore password you chose |
+| `RELEASE_KEY_ALIAS` | `shield-iptv` |
+| `RELEASE_KEY_PASSWORD` | The key password (the same one, if you pressed Enter) |
+
+Keep `shield-iptv-release.jks` and its password somewhere safe, such as your password manager. If
+it's lost, no future build can update the installed app.
+
+From then on, test releases carry the signed build. The first one still needs one last uninstall,
+because the old app was signed with a throwaway key. After that, every new release installs over
+the old one and keeps your playlists and settings.

@@ -1,5 +1,6 @@
 package io.github.zell71.shieldiptv.data.remote
 
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -72,19 +73,32 @@ object XtreamUrls {
 class XtreamClient(private val http: OkHttpClient) {
     suspend fun account(login: XtreamLogin) = XtreamParser.parseAccount(get(XtreamUrls.api(login, null)))
     suspend fun liveCategories(login: XtreamLogin) =
-        XtreamParser.parseCategories(get(XtreamUrls.api(login, "get_live_categories")))
+        stream(XtreamUrls.api(login, "get_live_categories")) { XtreamParser.parseCategories(it) }
     suspend fun liveStreams(login: XtreamLogin) =
-        XtreamParser.parseStreams(get(XtreamUrls.api(login, "get_live_streams")))
+        stream(XtreamUrls.api(login, "get_live_streams")) { XtreamParser.parseStreams(it) }
     suspend fun movieCategories(login: XtreamLogin) =
-        XtreamParser.parseCategories(get(XtreamUrls.api(login, "get_vod_categories")))
-    suspend fun movies(login: XtreamLogin) = MediaParser.parseMovies(get(XtreamUrls.api(login, "get_vod_streams")))
+        stream(XtreamUrls.api(login, "get_vod_categories")) { XtreamParser.parseCategories(it) }
+    suspend fun movies(login: XtreamLogin) = stream(XtreamUrls.api(login, "get_vod_streams")) { MediaParser.parseMovies(it) }
     suspend fun seriesCategories(login: XtreamLogin) =
-        XtreamParser.parseCategories(get(XtreamUrls.api(login, "get_series_categories")))
-    suspend fun series(login: XtreamLogin) = MediaParser.parseSeries(get(XtreamUrls.api(login, "get_series")))
+        stream(XtreamUrls.api(login, "get_series_categories")) { XtreamParser.parseCategories(it) }
+    suspend fun series(login: XtreamLogin) = stream(XtreamUrls.api(login, "get_series")) { MediaParser.parseSeries(it) }
     suspend fun movieInfo(login: XtreamLogin, streamId: String) =
         MediaParser.parseMovieInfo(get(XtreamUrls.withParam(XtreamUrls.api(login, "get_vod_info"), "vod_id", streamId)))
     suspend fun seriesInfo(login: XtreamLogin, seriesId: String) =
         MediaParser.parseSeriesInfo(get(XtreamUrls.withParam(XtreamUrls.api(login, "get_series_info"), "series_id", seriesId)))
+
+    /** Big lists are read item by item as they download, rather than as one long text. */
+    private suspend fun <T> stream(url: HttpUrl, read: (Sequence<JsonObject>) -> T): T = withContext(Dispatchers.IO) {
+        http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (!response.isSuccessful) throw SourceException("The server answered with error ${response.code}")
+            val body = response.body ?: return@use read(emptySequence())
+            try {
+                read(XtreamParser.objects(body.byteStream().buffered()))
+            } catch (e: kotlinx.serialization.SerializationException) {
+                throw SourceException("The server's reply couldn't be read")
+            }
+        }
+    }
 
     private suspend fun get(url: HttpUrl): String = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).build()).execute().use { response ->

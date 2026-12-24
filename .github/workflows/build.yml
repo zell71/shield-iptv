@@ -51,14 +51,30 @@ jobs:
           fi
           test -s ~/robolectric-sdk/$JAR
           echo "ROBOLECTRIC_SDK_DIR=$HOME/robolectric-sdk" >> "$GITHUB_ENV"
+      # With the release key in the repository's secrets (RELEASE_KEYSTORE_B64 and its passwords),
+      # every build is signed with the same key, so new versions install over old ones in place.
+      - name: Release signing key
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "Signing with the release key"
+          else
+            echo "No release key in secrets, so release builds are unsigned and test releases use the debug build"
+          fi
       - name: Unit tests, screenshots and debug APK
         # The Google sign-in client details come from repository secrets, never from the code.
         # Without them the app still builds, and sign-in shows as not set up.
         env:
           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
-      # A release whose tag starts with test- gets in this private repository with the debug APK attached,
+      # A release whose tag starts with test- gets the APK attached,
       # so a test build can be fetched on a phone or a TV without unzipping anything.
       - name: Test release for a tag
         # Only the release event, so making a release (which also pushes its tag) attaches the APK once.
@@ -66,7 +82,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/shield-iptv-test.apk"
+          # The signed release build when there's a key, so it updates in place; otherwise the debug build.
+          if [ -n "$RELEASE_STORE_FILE" ] && ls app/build/outputs/apk/release/*-release.apk >/dev/null 2>&1; then
+            cp app/build/outputs/apk/release/*-release.apk "$RUNNER_TEMP/shield-iptv-test.apk"
+          else
+            cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/shield-iptv-test.apk"
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/shield-iptv-test.apk" --clobber
           else

@@ -25,8 +25,10 @@ android {
         applicationId = "io.github.zell71.shieldiptv"
         minSdk = 28 // Android 9; the Shield runs Android TV 11
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.7.0"
+        // Every GitHub build gets a higher number, so a newer APK always installs over an older one.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = if (run != null) 100 + run else 7
+        versionName = if (run != null) "0.9.$run" else "0.9.0-local"
         buildConfigField("String", "GOOGLE_CLIENT_ID", quoted(secret("GOOGLE_OAUTH_CLIENT_ID")))
         buildConfigField("String", "GOOGLE_CLIENT_SECRET", quoted(secret("GOOGLE_OAUTH_CLIENT_SECRET")))
     }
