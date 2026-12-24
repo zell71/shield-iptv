@@ -50,3 +50,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. TV show
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
