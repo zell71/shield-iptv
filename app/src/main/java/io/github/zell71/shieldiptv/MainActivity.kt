@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 ShieldIptvTheme {
-                    AppShell()
+                    AppShell(onQuit = ::finish)
                 }
             }
         }

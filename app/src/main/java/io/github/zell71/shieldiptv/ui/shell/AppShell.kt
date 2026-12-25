@@ -41,7 +41,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** The whole app: the side menu and the chosen screen, or the full-screen player. */
 @Composable
-fun AppShell() {
+fun AppShell(onQuit: () -> Unit) {
     var selected by rememberSaveable { mutableStateOf(Destination.Home) }
     var fullScreen by rememberSaveable { mutableStateOf(false) }
     var detail by remember { mutableStateOf<MediaRef?>(null) }
@@ -75,6 +75,7 @@ fun AppShell() {
                     cameBack = cameBack, setCameBack = { cameBack = it },
                     // Only on the first screen after opening the app, and only if you haven't moved yet.
                     startFocus = launching, hasFocus = { anythingFocused }, onStarted = { launching = false },
+                    onQuit = onQuit,
                 )
             }
         }
@@ -97,6 +98,7 @@ private fun MainFrame(
     startFocus: Boolean,
     hasFocus: () -> Boolean,
     onStarted: () -> Unit,
+    onQuit: () -> Unit,
 ) {
     // Each screen keeps its own scroll, tab and typed words while another one covers it.
     val screens = rememberSaveableStateHolder()
@@ -134,7 +136,7 @@ private fun MainFrame(
     AppFrame(
         selected, ui.nav,
         NavActions(select = { setSelected(it); fromMenu() }, setLayout = prefs::setNav,
-            choosePlaylist = { prefs.setActiveSource(it); fromMenu() }),
+            choosePlaylist = { prefs.setActiveSource(it); fromMenu() }, quit = onQuit),
         playlists = playlists,
         activePlaylist = ui.activeSourceId,
         startFocus = menuFocus,

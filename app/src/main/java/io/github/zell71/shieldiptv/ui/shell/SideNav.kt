@@ -86,7 +86,10 @@ data class NavUi(
     val reordering: Destination? = null,
     val moreOpen: Boolean = false,
     val playlistsOpen: Boolean = false,
-)
+    val quitOpen: Boolean = false,
+) {
+    val dialogOpen get() = optionsFor != null || moreOpen || playlistsOpen || quitOpen
+}
 
 /** A playlist in the switcher at the top of the menu. */
 data class PlaylistChoice(val id: Long, val name: String, val kind: String)
@@ -95,12 +98,15 @@ class NavActions(
     val select: (Destination) -> Unit = {},
     val setLayout: (NavLayout) -> Unit = {},
     val choosePlaylist: (Long) -> Unit = {},
+    val quit: () -> Unit = {},
 )
 
 /**
  * The menu down the left. It sits as a thin row of icons until you press Left into it, then opens
  * with names. Pressing Left again on an item shows a ⋯ button; that opens Unpin and Reorder.
  * Unpinned items move under More at the bottom, where they can be opened or pinned again.
+ *
+ * Back from a screen comes here first, and Back here asks before it closes the app.
  */
 @Composable
 fun SideNav(
@@ -121,9 +127,12 @@ fun SideNav(
     val rowFocus = remember { Destination.entries.associateWith { FocusRequester() } }
     val moreFocus = remember { FocusRequester() }
     val playlistFocus = remember { FocusRequester() }
-    LaunchedEffect(returnTo, ui.optionsFor, ui.moreOpen, ui.playlistsOpen) {
+    // The menu item you were last on, which the quit question goes back to.
+    var lastOn by remember { mutableStateOf<FocusRequester?>(null) }
+    fun Modifier.menuItem(focus: FocusRequester) = focusRequester(focus).onFocusChanged { if (it.hasFocus) lastOn = focus }
+    LaunchedEffect(returnTo, ui.dialogOpen) {
         val target = returnTo
-        if (target != null && ui.optionsFor == null && !ui.moreOpen && !ui.playlistsOpen) {
+        if (target != null && !ui.dialogOpen) {
             // Its place in the menu can be gone, such as More once everything is pinned again.
             if (!target.requestWhenReady()) rowFocus.getValue(Destination.Home).requestWhenReady()
             returnTo = null
@@ -147,6 +156,16 @@ fun SideNav(
     val width by animateDpAsState(if (shown.expanded) OpenWidth else RailWidth, label = "nav width")
     val colors = MaterialTheme.colorScheme
 
+    // Added before the screen's own, so Back closes whatever the screen has open before it comes here.
+    BackHandler(enabled = forcedUi == null) {
+        if (ui.expanded) {
+            ui = ui.copy(quitOpen = true)
+        } else {
+            val item = if (selected in pinned) rowFocus.getValue(selected) else moreFocus
+            // A screen left out of the menu altogether has no item of its own.
+            if (runCatching { item.requestFocus() }.isFailure) rowFocus.getValue(Destination.Home).requestFocus()
+        }
+    }
     if (shown.reordering != null) BackHandler { ui = ui.copy(reordering = null) }
     if (shown.handleFor != null && shown.optionsFor == null) BackHandler { ui = ui.copy(handleFor = null) }
 
@@ -162,10 +181,9 @@ fun SideNav(
                 .padding(horizontal = 10.dp, vertical = 18.dp)
                 .onFocusChanged { state ->
                     if (forcedUi == null && state.hasFocus != ui.expanded) {
-                        val dialogOpen = ui.optionsFor != null || ui.moreOpen || ui.playlistsOpen || returnTo != null
                         ui = when {
                             state.hasFocus -> ui.copy(expanded = true)
-                            dialogOpen -> ui
+                            ui.dialogOpen || returnTo != null -> ui
                             else -> NavUi()
                         }
                     }
@@ -176,7 +194,7 @@ fun SideNav(
             val title = active?.name ?: "Shield IPTV"
             Surface(
                 onClick = { if (playlists.size > 1) ui = ui.copy(playlistsOpen = true) },
-                modifier = Modifier.fillMaxWidth().height(44.dp).focusRequester(playlistFocus),
+                modifier = Modifier.fillMaxWidth().height(44.dp).menuItem(playlistFocus),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
                 colors = ClickableSurfaceDefaults.colors(
                     containerColor = Color.Transparent,
@@ -208,7 +226,7 @@ fun SideNav(
             pinned.forEach { destination ->
                 NavRow(
                     destination = destination,
-                    modifier = Modifier.focusRequester(rowFocus.getValue(destination))
+                    modifier = Modifier.menuItem(rowFocus.getValue(destination))
                         .then(if (destination == selected) Modifier.focusRequester(startFocus) else Modifier),
                     selected = destination == selected,
                     ui = shown,
@@ -223,7 +241,7 @@ fun SideNav(
             if (more.isNotEmpty()) {
                 NavRow(
                     destination = null,
-                    modifier = Modifier.focusRequester(moreFocus),
+                    modifier = Modifier.menuItem(moreFocus),
                     selected = false,
                     ui = shown,
                     onClick = { ui = ui.copy(moreOpen = true) },
@@ -276,6 +294,18 @@ fun SideNav(
                 },
                 onDismiss = { closeDialogs({ it.copy(playlistsOpen = false) }, playlistFocus) },
                 note = "Home, Live TV, Movies and Series show the playlist you pick. Add or remove playlists in Settings.",
+            )
+        }
+
+        if (shown.quitOpen) {
+            val stay = { closeDialogs({ it.copy(quitOpen = false) }, lastOn ?: rowFocus.getValue(Destination.Home)) }
+            OptionsDialog(
+                title = "Are you sure you want to quit?",
+                choices = listOf("Yes", "No"),
+                // On No, so pressing one button too many doesn't close the app.
+                startOn = 1,
+                onChoose = { position -> if (position == 0) actions.quit() else stay() },
+                onDismiss = stay,
             )
         }
 

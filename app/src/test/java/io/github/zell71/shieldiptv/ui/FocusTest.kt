@@ -3,6 +3,7 @@ package io.github.zell71.shieldiptv.ui
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,10 +24,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.tv.material3.Button
+import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.data.db.ReminderEntity
 import io.github.zell71.shieldiptv.data.db.SourceEntity
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
+import io.github.zell71.shieldiptv.domain.NavLayout
 import io.github.zell71.shieldiptv.screenshots.SampleData
 import io.github.zell71.shieldiptv.screenshots.SampleMedia
 import io.github.zell71.shieldiptv.ui.common.rememberOpenedCard
@@ -245,6 +249,76 @@ class FocusTest {
         assertTrue("back on the playlist's name, not on ${focused()}", focused().startsWith("Xtream"))
     }
 
+    // ---- Back ----
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /** A screen with two buttons, one of which opens something that Back closes. */
+    @Composable
+    private fun FrameWithButtons(selected: Destination, layout: NavLayout = NavLayout.Default, quit: () -> Unit = {}) {
+        AppFrame(selected, layout, NavActions(quit = quit)) {
+            var open by remember { mutableStateOf(false) }
+            if (open) BackHandler { open = false }
+            Column {
+                Button(onClick = { open = true }) { Text("Open it") }
+                if (open) Text("It's open")
+            }
+        }
+    }
+
+    @Test fun backGoesToTheMenuAndThenAsks() {
+        var quits = 0
+        show { FrameWithButtons(Destination.Movies, quit = { quits++ }) }
+        compose.onNodeWithText("Open it").requestFocus()
+        back()
+        assertTrue("on Movies in the menu, not on ${focused()}", focused().contains("Movies"))
+        compose.onNodeWithText("Are you sure you want to quit?").assertDoesNotExist()
+        // From another item, so it's clear that No goes back to where you were.
+        press(Key.DirectionUp)
+        val item = focused()
+        back()
+        compose.onNodeWithText("Are you sure you want to quit?").assertExists()
+        assertEquals("No", focused())
+        press(Key.DirectionLeft, Key.DirectionRight, Key.DirectionDown)
+        assertEquals("No", focused())
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("Are you sure you want to quit?").assertDoesNotExist()
+        assertEquals(item, focused())
+        assertEquals(0, quits)
+        back()
+        back()
+        compose.onNodeWithText("Are you sure you want to quit?").assertDoesNotExist()
+        assertEquals("Back on the question means No", item, focused())
+        assertEquals(0, quits)
+        back()
+        press(Key.DirectionUp)
+        assertEquals("Yes", focused())
+        press(Key.DirectionCenter)
+        assertEquals(1, quits)
+    }
+
+    @Test fun backClosesWhatTheScreenHasOpenFirst() {
+        show { FrameWithButtons(Destination.Home) }
+        compose.onNodeWithText("Open it").requestFocus()
+        press(Key.DirectionCenter)
+        compose.onNodeWithText("It's open").assertExists()
+        back()
+        compose.onNodeWithText("It's open").assertDoesNotExist()
+        assertEquals("Open it", focused())
+        back()
+        assertTrue("on Home in the menu, not on ${focused()}", focused().contains("Home"))
+    }
+
+    @Test fun backFromAnUnpinnedScreenGoesToMore() {
+        show { FrameWithButtons(Destination.Movies, NavLayout.Default.unpin(Destination.Movies.name, emptySet())) }
+        compose.onNodeWithText("Open it").requestFocus()
+        back()
+        assertTrue("on More, not on ${focused()}", focused().contains("More"))
+    }
+
     // ---- Movies ----
 
     private val action = MediaRow("Action", SampleMedia.movies("a", 0).map { it.card() }, "1")
@@ -281,8 +355,7 @@ class FocusTest {
         assertTrue("far along the second row, not on $card", drama.cards.drop(7).any { card.contains(it.title) })
         press(Key.DirectionCenter)
         assertTrue("Play has focus on the title's page", focused().contains("Play"))
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        back()
         compose.onNodeWithText("Drama").assertExists()
         assertEquals(card, focused())
     }

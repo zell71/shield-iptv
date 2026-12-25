@@ -57,6 +57,10 @@ import io.github.zell71.shieldiptv.data.EditableSource
 import io.github.zell71.shieldiptv.data.db.SourceEntity
 import io.github.zell71.shieldiptv.data.remote.DuplicateSourceException
 import org.junit.Test
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import io.github.zell71.shieldiptv.ui.common.requestWhenReady
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -291,6 +295,7 @@ class ScreenshotTest {
             ui.optionsFor != null -> "7-menu-options"
             ui.reordering != null -> "8-menu-reorder"
             ui.playlistsOpen -> "15-playlist-switcher"
+            ui.quitOpen -> "41-quit-question"
             else -> "6-menu-open"
         }
     ) {
@@ -306,6 +311,17 @@ class ScreenshotTest {
     @Test fun menuOpenWithHandle() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Movies))
 
     @Test fun menuOptions() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Movies, optionsFor = Destination.Movies))
+
+    @Test fun quitQuestion() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, quitOpen = true))
+
+    /** Where the first Back from Movies lands. */
+    @Test fun backToTheMenu() = shot("42-back-to-the-menu") {
+        val menu = remember { FocusRequester() }
+        LaunchedEffect(Unit) { menu.requestWhenReady() }
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1, startFocus = menu) {
+            MediaBrowseContent(SampleMedia.movieBrowse, {}, {})
+        }
+    }
 
     @Test fun menuReorder() = homeBehindMenu(
         NavLayout.Default.unpin(Destination.Series.name, LockedDestinations).unpin(Destination.Search.name, LockedDestinations),
