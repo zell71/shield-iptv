@@ -16,9 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,9 +40,12 @@ import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.domain.MergedChannel
 import io.github.zell71.shieldiptv.ui.common.CatchupBadge
 import io.github.zell71.shieldiptv.ui.common.ChannelLogo
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import io.github.zell71.shieldiptv.ui.common.LocalClock
+import io.github.zell71.shieldiptv.ui.common.OpenedCard
+import io.github.zell71.shieldiptv.ui.common.ReturnToCard
+import io.github.zell71.shieldiptv.ui.common.ReturnWithinRow
+import io.github.zell71.shieldiptv.ui.common.requestWhenReady
+import io.github.zell71.shieldiptv.ui.common.returnsFocus
 
 data class HomeCard(
     val channel: MergedChannel,
@@ -62,24 +70,49 @@ data class HomeState(
 
 /** Home: a large Live now panel that cycles through picks, then rows of channel cards with logos. */
 @Composable
-fun HomeContent(state: HomeState, onWatch: (HomeCard) -> Unit, onNextHero: () -> Unit = {}) {
+fun HomeContent(
+    state: HomeState,
+    onWatch: (HomeCard) -> Unit,
+    onNextHero: () -> Unit = {},
+    /** Placed on Watch live, so the app can start there. */
+    heroFocus: FocusRequester = remember { FocusRequester() },
+    opened: OpenedCard? = null,
+) {
     if (state.emptyMessage != null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(state.emptyMessage, style = MaterialTheme.typography.titleMedium)
         }
         return
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        state.heroes.getOrNull(state.heroIndex)?.let { hero ->
-            item(key = "hero") { Hero(hero, state.heroIndex, state.heroes.size, onWatch, onNextHero) }
+    val hero = state.heroes.getOrNull(state.heroIndex)
+    val rows = state.rows.filter { it.cards.isNotEmpty() }
+    val listState = rememberLazyListState()
+    ReturnToCard(opened, rows.map { it.title }, listState, offset = if (hero != null) 1 else 0)
+    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        if (hero != null) {
+            item(key = "hero") {
+                val watch = { card: HomeCard ->
+                    opened?.open(HERO, HERO)
+                    onWatch(card)
+                }
+                LaunchedEffect(Unit) { if (opened?.isAt(HERO, HERO) == true) heroFocus.requestWhenReady() }
+                Hero(hero, state.heroIndex, state.heroes.size, watch, onNextHero, heroFocus)
+            }
         }
-        state.rows.filter { it.cards.isNotEmpty() }.forEach { row ->
+        rows.forEach { row ->
             item(key = "row-${row.title}") {
                 Column {
                     Text(row.title, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                        items(row.cards, key = { "${row.title}-${it.channel.key}" }) { card -> LogoCard(card, onWatch) }
+                    val rowState = rememberLazyListState()
+                    ReturnWithinRow(opened, row.title, row.cards.map { it.channel.key }, rowState)
+                    LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        items(row.cards, key = { "${row.title}-${it.channel.key}" }) { card ->
+                            LogoCard(card, Modifier.returnsFocus(opened, row.title, card.channel.key)) {
+                                opened?.open(row.title, card.channel.key)
+                                onWatch(card)
+                            }
+                        }
                     }
                 }
             }
@@ -87,10 +120,12 @@ fun HomeContent(state: HomeState, onWatch: (HomeCard) -> Unit, onNextHero: () ->
     }
 }
 
+private const val HERO = "hero"
+
 @Composable
-private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> Unit, onNext: () -> Unit) {
+private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> Unit, onNext: () -> Unit, focus: FocusRequester) {
     val colors = MaterialTheme.colorScheme
-    val time = SimpleDateFormat("h:mm a", Locale.getDefault())
+    val clock = LocalClock.current
     Box(
         Modifier
             .fillMaxWidth()
@@ -118,7 +153,7 @@ private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> 
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val times = if (card.start != null && card.stop != null) " · ${time.format(Date(card.start))} – ${time.format(Date(card.stop))}" else ""
+            val times = if (card.start != null && card.stop != null) " · ${clock.time(card.start)} – ${clock.time(card.stop)}" else ""
             val left = card.minutesLeft?.let { " · $it min left" } ?: ""
             Text(card.channel.name + times + left, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             card.description?.let {
@@ -127,7 +162,7 @@ private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> 
             }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { onWatch(card) }) { Text("▶  Watch live") }
+                Button(onClick = { onWatch(card) }, modifier = Modifier.focusRequester(focus)) { Text("▶  Watch live") }
                 if (count > 1) OutlinedButton(onClick = onNext) { Text("›") }
             }
         }
@@ -142,9 +177,9 @@ private fun Hero(card: HomeCard, index: Int, count: Int, onWatch: (HomeCard) -> 
 }
 
 @Composable
-private fun LogoCard(card: HomeCard, onWatch: (HomeCard) -> Unit) {
+private fun LogoCard(card: HomeCard, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Card(onClick = { onWatch(card) }, modifier = Modifier.size(width = 210.dp, height = 150.dp)) {
+    Card(onClick = onClick, modifier = modifier.size(width = 210.dp, height = 150.dp)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(84.dp)) {
                 ChannelLogo(card.channel.name, card.channel.logoUrl, Modifier.fillMaxSize())

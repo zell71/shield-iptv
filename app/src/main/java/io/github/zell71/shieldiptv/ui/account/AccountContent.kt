@@ -41,10 +41,9 @@ import io.github.zell71.shieldiptv.data.sync.ProfileCrypto
 import io.github.zell71.shieldiptv.data.sync.ProfileStore
 import io.github.zell71.shieldiptv.data.sync.SyncPhase
 import io.github.zell71.shieldiptv.data.sync.SyncUiState
+import io.github.zell71.shieldiptv.ui.common.ClockFormat
 import io.github.zell71.shieldiptv.ui.common.FormField
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import io.github.zell71.shieldiptv.ui.common.LocalClock
 
 data class AccountActions(
     val signIn: () -> Unit = {},
@@ -69,6 +68,7 @@ fun AccountContent(
 ) {
     Column(Modifier.fillMaxSize().padding(end = 24.dp)) {
         when (state.phase) {
+            SyncPhase.Loading -> Body("Getting your account ready...")
             SyncPhase.NotConfigured -> NotConfigured(actions)
             SyncPhase.SignedOut -> SignedOut(state, actions)
             SyncPhase.ShowingCode -> ShowingCode(state, actions)
@@ -161,7 +161,7 @@ private fun ShowingCode(state: SyncUiState, actions: AccountActions) {
             Body("Choose your Google account and allow access. This TV signs in by itself a few seconds later.")
             state.codeExpiresAt?.let {
                 Spacer(Modifier.height(6.dp))
-                Text("The code works until ${time(it)}.", style = MaterialTheme.typography.bodySmall)
+                Text("The code works until ${LocalClock.current.time(it)}.", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(20.dp))
             OutlinedButton(onClick = actions.cancelSignIn) { Text("Cancel") }
@@ -222,8 +222,9 @@ private fun Passphrase(state: SyncUiState, actions: AccountActions, startForgot:
 @Composable
 private fun Ready(state: SyncUiState, actions: AccountActions, now: Long, startSigningOut: Boolean) {
     var signingOut by remember { mutableStateOf(startSigningOut) }
+    val clock = LocalClock.current
     Title("Signed in as ${state.email ?: "your Google account"}")
-    val synced = state.lastSyncAt?.let { "last synced ${ago(it, now)}" } ?: "not synced yet"
+    val synced = state.lastSyncAt?.let { "last synced ${ago(it, now, clock)}" } ?: "not synced yet"
     Body(if (state.syncOn) "Sync is on, $synced." else "Sync is paused, $synced. Changes stay on this TV until you turn it back on.")
     Spacer(Modifier.height(6.dp))
     Text(
@@ -260,7 +261,7 @@ private fun Ready(state: SyncUiState, actions: AccountActions, now: Long, startS
             items(state.versions.size) { i ->
                 val savedAt = state.versions[i]
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(day(savedAt) + if (i == 0) "  (newest)" else "", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(340.dp))
+                    Text(clock.dayAndTime(savedAt) + if (i == 0) "  (newest)" else "", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(340.dp))
                     if (i > 0) OutlinedButton(onClick = { actions.restore(savedAt) }, enabled = state.busy == null) { Text("Restore") }
                 }
             }
@@ -283,10 +284,7 @@ fun QrCode(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-private fun time(at: Long) = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
-private fun day(at: Long) = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(at))
-
-private fun ago(at: Long, now: Long): String {
+private fun ago(at: Long, now: Long, clock: ClockFormat): String {
     val minutes = ((now - at) / 60_000L).coerceAtLeast(0)
     return when {
         minutes < 1 -> "just now"
@@ -294,6 +292,6 @@ private fun ago(at: Long, now: Long): String {
         minutes < 60 -> "$minutes minutes ago"
         minutes < 120 -> "an hour ago"
         minutes < 24 * 60 -> "${minutes / 60} hours ago"
-        else -> "on " + day(at)
+        else -> "on " + clock.dayAndTime(at)
     }
 }

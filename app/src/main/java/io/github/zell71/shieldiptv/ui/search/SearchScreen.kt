@@ -13,12 +13,14 @@ import io.github.zell71.shieldiptv.data.db.KIND_SERIES
 import io.github.zell71.shieldiptv.data.db.SourceEntity
 import io.github.zell71.shieldiptv.data.media.SearchResults
 import io.github.zell71.shieldiptv.ui.common.activeSource
+import io.github.zell71.shieldiptv.ui.common.rememberOpenedCard
 import io.github.zell71.shieldiptv.ui.media.MediaRef
 import io.github.zell71.shieldiptv.ui.media.card
 import kotlinx.coroutines.delay
 
 @Composable
-fun SearchScreen(onOpen: (MediaRef) -> Unit, onFullScreen: () -> Unit) {
+fun SearchScreen(onOpen: (MediaRef) -> Unit, onFullScreen: () -> Unit, cameBack: Boolean = false) {
+    val opened = rememberOpenedCard(cameBack)
     val container = LocalAppContainer.current
     val source = activeSource()
     var query by rememberSaveable { mutableStateOf("") }
@@ -59,5 +61,6 @@ fun SearchScreen(onOpen: (MediaRef) -> Unit, onFullScreen: () -> Unit) {
             val (prefix, id) = card.key.split(':', limit = 2).let { it[0] to it[1] }
             onOpen(MediaRef(source.id, if (prefix == "m") KIND_MOVIE else KIND_SERIES, id))
         },
+        opened = opened,
     )
 }

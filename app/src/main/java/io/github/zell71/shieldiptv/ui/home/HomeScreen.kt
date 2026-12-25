@@ -8,17 +8,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
 import io.github.zell71.shieldiptv.LocalAppContainer
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
 import io.github.zell71.shieldiptv.domain.MergedChannel
 import io.github.zell71.shieldiptv.domain.NavLayout
 import io.github.zell71.shieldiptv.domain.WatchStats
+import io.github.zell71.shieldiptv.ui.common.rememberOpenedCard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 
 @Composable
-fun HomeScreen(onFullScreen: () -> Unit) {
+fun HomeScreen(
+    onFullScreen: () -> Unit,
+    heroFocus: FocusRequester = remember { FocusRequester() },
+    cameBack: Boolean = false,
+) {
+    val opened = rememberOpenedCard(cameBack)
     val container = LocalAppContainer.current
     val repo = container.repository
     val sources by repo.sources.collectAsState(initial = emptyList())
@@ -79,6 +86,8 @@ fun HomeScreen(onFullScreen: () -> Unit) {
             }
         },
         onNextHero = { if (state.heroes.isNotEmpty()) heroIndex = (heroIndex + 1) % state.heroes.size },
+        heroFocus = heroFocus,
+        opened = opened,
     )
 }
 

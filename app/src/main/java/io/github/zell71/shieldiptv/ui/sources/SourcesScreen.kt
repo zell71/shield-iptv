@@ -1,17 +1,16 @@
 package io.github.zell71.shieldiptv.ui.sources
 
-import androidx.compose.ui.platform.LocalContext
-import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,76 +18,155 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
+import io.github.zell71.shieldiptv.BuildConfig
 import io.github.zell71.shieldiptv.LocalAppContainer
+import io.github.zell71.shieldiptv.data.EditableSource
 import io.github.zell71.shieldiptv.data.db.SourceEntity
+import io.github.zell71.shieldiptv.data.remote.SourceException
 import io.github.zell71.shieldiptv.data.sync.SyncPhase
 import io.github.zell71.shieldiptv.data.sync.SyncUiState
 import io.github.zell71.shieldiptv.ui.account.AccountScreen
-import io.github.zell71.shieldiptv.ui.common.FormField
+import io.github.zell71.shieldiptv.ui.common.requestWhenReady
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class Mode { List, AddXtream, AddM3u, Tmdb, HomeRows, Account }
+private enum class Mode { List, AddXtream, AddM3u, Edit, Tmdb, HomeRows, Account }
 
-// A free, no-login free-to-air list for testing. Only added when you press its button.
+// A free, no-login free-to-air list for testing. Only debug builds have a button for it.
 private const val SAMPLE_NAME = "Sydney free-to-air (test)"
 private const val SAMPLE_PLAYLIST = "https://i.mjh.nz/au/Sydney/raw-tv.m3u8"
 private const val SAMPLE_GUIDE = "https://i.mjh.nz/au/Sydney/epg.xml.gz"
 
+private const val ALLOW_INSTALLS = "Allow Shield IPTV under Settings > Apps > Special access > Install unknown apps. " +
+    "On a Fire TV, it's under My Fire TV > Developer options."
+
 /** Settings lists your playlists; Add playlist opens straight on the Xtream form. */
 @Composable
 fun SourcesScreen(startAdding: Boolean = false) {
-    val repo = LocalAppContainer.current.repository
-    val media = LocalAppContainer.current.media
-    val uiPrefs = LocalAppContainer.current.uiPrefs
+    val container = LocalAppContainer.current
+    val repo = container.repository
+    val media = container.media
+    val uiPrefs = container.uiPrefs
     val ui by uiPrefs.state.collectAsState()
-    val sync = LocalAppContainer.current.sync
+    val sync = container.sync
     val account by sync.state.collectAsState()
+    val syncOn = account.phase == SyncPhase.Ready && account.syncOn
     val scope = rememberCoroutineScope()
     val sources by repo.sources.collectAsState(initial = emptyList())
     val refreshing by repo.refreshing.collectAsState()
     var mode by remember(startAdding) { mutableStateOf(if (startAdding) Mode.AddXtream else Mode.List) }
     var chosen by remember { mutableStateOf<Long?>(null) }
+    var editing by remember { mutableStateOf<EditableSource?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
+    var listError by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    // The list's first button gets focus when a form closes or the playlist you were on is removed.
+    val firstButton = remember { FocusRequester() }
+    var focusList by remember { mutableStateOf(false) }
+
+    fun backToList() {
+        mode = Mode.List
+        formError = null
+        editing = null
+        focusList = true
+    }
+
+    /** Saves in the background, says what's wrong if it can't, and then loads the playlist. */
+    fun save(showError: (String) -> Unit, block: suspend () -> Long) {
+        if (saving) return
+        saving = true
+        // Saving outlives the screen, so leaving straight away can't lose the playlist.
+        container.appScope.launch {
+            val result = try {
+                Result.success(block())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            result.onSuccess { id ->
+                sync.changed()
+                container.refreshInBackground(id)
+            }
+            // Back on the screen's own thread for what it shows.
+            scope.launch {
+                saving = false
+                result.onSuccess { backToList() }
+                    .onFailure { showError((it as? SourceException)?.message ?: "That playlist couldn't be saved") }
+            }
+        }
+    }
+
+    if (mode != Mode.List && mode != Mode.Account) BackHandler { backToList() }
 
     when (mode) {
         Mode.AddXtream -> XtreamForm(
             error = formError,
-            onCancel = { mode = Mode.List; formError = null },
-            onSave = { name, server, user, pass ->
-                scope.launch {
-                    runCatching { repo.addXtream(name, server, user, pass) }
-                        .onSuccess { id -> mode = Mode.List; formError = null; repo.refresh(id); media.refresh(id, force = true) }
-                        .onFailure { formError = it.message ?: "That source couldn't be saved" }
-                }
-            },
+            onCancel = ::backToList,
+            onSave = { name, server, user, pass -> save({ formError = it }) { repo.addXtream(name, server, user, pass) } },
+            syncOn = syncOn,
         )
         Mode.AddM3u -> M3uForm(
-            onCancel = { mode = Mode.List },
-            onSave = { name, playlist, guide ->
-                scope.launch {
-                    val id = repo.addM3u(name, playlist, guide)
-                    mode = Mode.List
-                    repo.refresh(id)
-                }
-            },
+            error = formError,
+            onCancel = ::backToList,
+            onSave = { name, playlist, guide -> save({ formError = it }) { repo.addM3u(name, playlist, guide.ifBlank { null }) } },
+            syncOn = syncOn,
         )
-        Mode.Tmdb -> TmdbForm(
-            hasKey = media.tmdbKey != null,
-            onCancel = { mode = Mode.List },
-            onCheck = { key -> media.checkTmdbKey(key) },
-            onSave = { key -> media.tmdbKey = key; sync.changed(); mode = Mode.List },
-            onRemove = { media.tmdbKey = null; sync.changed(); mode = Mode.List },
-        )
-        Mode.HomeRows -> HomeRowsContent(ui.homeRows, onChange = uiPrefs::setHomeRows, onDone = { mode = Mode.List })
-        Mode.Account -> AccountScreen(onDone = { mode = Mode.List })
+        Mode.Edit -> editing?.let { source ->
+            if (source.type == SourceEntity.TYPE_XTREAM) {
+                XtreamForm(
+                    error = formError,
+                    onCancel = ::backToList,
+                    onSave = { name, server, user, pass ->
+                        save({ formError = it }) { repo.updateXtream(source.id, name, server, user, pass); source.id }
+                    },
+                    syncOn = syncOn,
+                    editing = source,
+                )
+            } else {
+                M3uForm(
+                    error = formError,
+                    onCancel = ::backToList,
+                    onSave = { name, playlist, guide ->
+                        save({ formError = it }) { repo.updateM3u(source.id, name, playlist, guide); source.id }
+                    },
+                    syncOn = syncOn,
+                    editing = source,
+                )
+            }
+        }
+        Mode.Tmdb -> {
+            val hasKey by media.hasTmdbKey.collectAsState()
+            fun setKey(key: String?) {
+                container.appScope.launch { media.setTmdbKey(key); sync.changed() }
+                backToList()
+            }
+            TmdbForm(
+                hasKey = hasKey,
+                onCancel = ::backToList,
+                onCheck = { key -> media.checkTmdbKey(key) },
+                onSave = { key -> setKey(key) },
+                onRemove = { setKey(null) },
+                syncOn = syncOn,
+            )
+        }
+        Mode.HomeRows -> HomeRowsContent(ui.homeRows, onChange = uiPrefs::setHomeRows, onDone = ::backToList)
+        Mode.Account -> AccountScreen(onDone = ::backToList)
         Mode.List -> Column(Modifier.fillMaxSize()) {
-            val updates = LocalAppContainer.current.updates
+            LaunchedEffect(focusList) {
+                if (focusList) firstButton.requestWhenReady()
+                focusList = false
+            }
+            val updates = container.updates
             val updateState by updates.state.collectAsState()
             val context = LocalContext.current
             UpdateCard(
@@ -98,9 +176,16 @@ fun SourcesScreen(startAdding: Boolean = false) {
                     download = updates::download,
                     install = {
                         // Android asks once whether this app may install updates, then shows its installer.
-                        val intent = if (updates.canInstall()) updates.installIntent() else updates.allowInstallsIntent()
-                        intent?.let { runCatching { context.startActivity(it) } }
+                        val allowed = updates.canInstall()
+                        val intent = if (allowed) updates.installIntent() else updates.allowInstallsIntent()
+                        when {
+                            intent == null -> updates.explain("The download is no longer there. Check for updates to get it again.")
+                            runCatching { context.startActivity(intent) }.isSuccess -> Unit
+                            allowed -> updates.explain("Android's installer couldn't open on this TV.")
+                            else -> updates.explain(ALLOW_INSTALLS)
+                        }
                     },
+                    includeTests = updates::setIncludeTests,
                 ),
             )
             Spacer(Modifier.height(12.dp))
@@ -112,23 +197,24 @@ fun SourcesScreen(startAdding: Boolean = false) {
             )
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Button(onClick = { mode = Mode.AddXtream }) { Text("Add Xtream login") }
+                Button(onClick = { mode = Mode.AddXtream }, modifier = Modifier.focusRequester(firstButton)) { Text("Add Xtream login") }
                 Button(onClick = { mode = Mode.AddM3u }) { Text("Add M3U playlist") }
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        val id = repo.addM3u(SAMPLE_NAME, SAMPLE_PLAYLIST, SAMPLE_GUIDE)
-                        repo.refresh(id)
+                if (BuildConfig.DEBUG) {
+                    OutlinedButton(onClick = { save({ listError = it }) { repo.addM3u(SAMPLE_NAME, SAMPLE_PLAYLIST, SAMPLE_GUIDE) } }) {
+                        Text("Add free Sydney test list")
                     }
-                }) { Text("Add free Sydney test list") }
-                OutlinedButton(onClick = { scope.launch { repo.refreshAll(force = true); media.refreshAll(force = true) } }) {
-                    Text(if (refreshing) "Refreshing..." else "Refresh all")
                 }
+                OutlinedButton(onClick = container::refreshAllInBackground) { Text(if (refreshing) "Refreshing..." else "Refresh all") }
                 OutlinedButton(onClick = { mode = Mode.Tmdb }) { Text("Pictures (TMDB key)") }
                 OutlinedButton(onClick = { mode = Mode.HomeRows }) { Text("Home rows") }
             }
+            listError?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
             Spacer(Modifier.height(16.dp))
             if (sources.isEmpty()) {
-                Text("No sources yet. Your logins are stored encrypted on this device only.")
+                Text("No playlists yet. Logins you add are stored encrypted on this TV" + if (syncOn) " and in your synced profile." else ".")
             } else {
                 Text(
                     "Playlists, movies and series refresh in the background every 12 hours, and each guide when it has under a day left.",
@@ -147,23 +233,27 @@ fun SourcesScreen(startAdding: Boolean = false) {
                     Spacer(Modifier.height(12.dp))
                 }
                 items(sources, key = { it.id }) { source ->
-                    ListItem(
-                        selected = chosen == source.id,
-                        onClick = { chosen = if (chosen == source.id) null else source.id },
-                        headlineContent = { Text(source.name) },
-                        supportingContent = { Text(summary(source)) },
-                    )
-                    if (chosen == source.id) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Spacer(Modifier.width(16.dp))
-                            Button(onClick = { scope.launch { repo.refresh(source.id); media.refresh(source.id, force = true) } }) { Text("Refresh now") }
-                            OutlinedButton(onClick = {
+                    SourceRow(
+                        source = source,
+                        open = chosen == source.id,
+                        syncOn = syncOn,
+                        actions = SourceRowActions(
+                            toggle = { chosen = if (chosen == source.id) null else source.id; listError = null },
+                            refresh = { container.refreshInBackground(source.id) },
+                            edit = {
+                                scope.launch {
+                                    editing = repo.editable(source.id) ?: return@launch
+                                    mode = Mode.Edit
+                                }
+                            },
+                            remove = {
                                 chosen = null
-                                scope.launch { repo.remove(source.id) }
-                            }) { Text("Remove from this device") }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
+                                listError = null
+                                container.removeInBackground(source.id)
+                                focusList = true
+                            },
+                        ),
+                    )
                 }
             }
         }
@@ -171,133 +261,17 @@ fun SourcesScreen(startAdding: Boolean = false) {
 }
 
 private fun accountTitle(state: SyncUiState) = when (state.phase) {
+    SyncPhase.Loading -> "Account"
     SyncPhase.Ready -> "Account: ${state.email ?: "signed in"}"
     SyncPhase.Passphrase, SyncPhase.ShowingCode -> "Account: finish signing in"
-    else -> "Account: not signed in"
+    SyncPhase.NotConfigured, SyncPhase.SignedOut -> "Account: not signed in"
 }
 
 private fun accountSummary(state: SyncUiState) = when (state.phase) {
+    SyncPhase.Loading -> "Checking whether you're signed in"
     SyncPhase.Ready -> if (state.syncOn) "Settings sync to your other TVs, encrypted" else "Sync is paused"
     SyncPhase.Passphrase -> "Set or enter your sync passphrase"
     SyncPhase.ShowingCode -> "A sign-in code is waiting"
     SyncPhase.NotConfigured -> "Sign-in isn't set up in this build yet"
     SyncPhase.SignedOut -> "Sign in with Google to keep your settings on every TV"
-}
-
-private fun summary(source: SourceEntity): String {
-    val kind = if (source.type == SourceEntity.TYPE_XTREAM) "Xtream" else "M3U"
-    val refreshed = source.lastRefreshedAt?.let {
-        "refreshed " + DateUtils.getRelativeTimeSpanString(it, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
-    } ?: "not refreshed yet"
-    val error = source.lastError?.let { " · Last refresh failed: $it" } ?: ""
-    val vod = if (source.type == SourceEntity.TYPE_XTREAM) " · ${source.movieCount} movies · ${source.seriesCount} series" else ""
-    val vodError = source.mediaError?.let { " · Movies and series: $it" } ?: ""
-    return "$kind · ${source.channelCount} channels$vod · $refreshed$error$vodError"
-}
-
-/** Plain http sends the login unencrypted, so the form says so and suggests https. */
-@Composable
-fun PlainHttpNote(address: String) {
-    if (!isPlainHttp(address)) return
-    Text(
-        "This address uses plain http, so your login travels across the internet unencrypted. " +
-            "If your provider offers an https address, use that instead.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.primary,
-    )
-}
-
-fun isPlainHttp(address: String) = address.trim().startsWith("http://", ignoreCase = true)
-
-@Composable
-internal fun XtreamForm(
-    error: String?,
-    onCancel: () -> Unit,
-    onSave: (name: String, server: String, username: String, password: String) -> Unit,
-    initialName: String = "",
-    initialServer: String = "",
-    initialUsername: String = "",
-) {
-    var name by remember { mutableStateOf(initialName) }
-    var server by remember { mutableStateOf(initialServer) }
-    var username by remember { mutableStateOf(initialUsername) }
-    var password by remember { mutableStateOf("") }
-    Column(Modifier.width(640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Add an Xtream login", style = MaterialTheme.typography.headlineSmall)
-        FormField("Name", name, { name = it })
-        FormField("Server address, such as http://example.com:8080", server, { server = it })
-        FormField("Username", username, { username = it })
-        FormField("Password", password, { password = it }, secret = true)
-        PlainHttpNote(server)
-        Text(
-            "Stored encrypted on this Shield only.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(
-                onClick = { onSave(name, server, username, password) },
-                enabled = server.isNotBlank() && username.isNotBlank() && password.isNotBlank(),
-            ) { Text("Save and refresh") }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-        }
-    }
-}
-
-@Composable
-private fun M3uForm(
-    onCancel: () -> Unit,
-    onSave: (name: String, playlist: String, guide: String?) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var playlist by remember { mutableStateOf("") }
-    var guide by remember { mutableStateOf("") }
-    Column(Modifier.width(640.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Add an M3U playlist", style = MaterialTheme.typography.headlineSmall)
-        FormField("Name", name, { name = it })
-        FormField("Playlist address", playlist, { playlist = it })
-        FormField("Guide (XMLTV) address, optional", guide, { guide = it })
-        PlainHttpNote(playlist)
-        Text("Stored encrypted on this Shield only.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = { onSave(name, playlist, guide.ifBlank { null }) }, enabled = playlist.isNotBlank()) {
-                Text("Save and refresh")
-            }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-        }
-    }
-}
-
-@Composable
-private fun TmdbForm(
-    hasKey: Boolean,
-    onCancel: () -> Unit,
-    onCheck: suspend (String) -> Boolean,
-    onSave: (String) -> Unit,
-    onRemove: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var key by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.width(720.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Pictures from TMDB", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "TMDB is free for personal use. Make a free account at themoviedb.org, then copy your API key from its " +
-                "settings into this box. It's stored encrypted on this Shield only, and only movie and show titles are sent to TMDB.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (hasKey) Text("A key is saved.", style = MaterialTheme.typography.bodySmall)
-        FormField("TMDB API key or read access token", key, { key = it }, secret = true)
-        note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(onClick = {
-                scope.launch {
-                    note = "Checking with TMDB..."
-                    if (onCheck(key)) onSave(key.trim()) else note = "TMDB didn't accept that key. Check it and try again."
-                }
-            }, enabled = key.isNotBlank()) { Text("Check and save") }
-            if (hasKey) OutlinedButton(onClick = onRemove) { Text("Remove key") }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-        }
-    }
 }

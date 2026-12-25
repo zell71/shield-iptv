@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -14,7 +18,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 
 private val tileColours = listOf(
     Color(0xFF8C3B3B), Color(0xFF2F6E5E), Color(0xFF3B4F8C), Color(0xFF7A5A2E),
@@ -26,17 +31,17 @@ private val tileColours = listOf(
 fun ChannelLogo(name: String, logoUrl: String?, modifier: Modifier = Modifier) {
     val colour = tileColours[(name.hashCode() and 0x7fffffff) % tileColours.size]
     Box(modifier.background(colour), contentAlignment = Alignment.Center) {
+        // The name shows until the logo has loaded, and stays if it can't.
+        var loaded by remember(logoUrl) { mutableStateOf(false) }
+        if (!loaded) NameTile(name)
         if (logoUrl != null) {
-            SubcomposeAsyncImage(
+            AsyncImage(
                 model = logoUrl,
                 contentDescription = name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().padding(10.dp),
-                error = { NameTile(name) },
-                loading = { NameTile(name) },
+                onState = { loaded = it is AsyncImagePainter.State.Success },
             )
-        } else {
-            NameTile(name)
         }
     }
 }

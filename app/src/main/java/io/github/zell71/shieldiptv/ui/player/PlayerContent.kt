@@ -51,6 +51,7 @@ data class PlayerOverlayState(
     val nowProgress: Float? = null,
     val nowTimes: String? = null,
     val favourite: Boolean = false,
+    val paused: Boolean = false,
 )
 
 /** What's open over the video: nothing, the options menu that OK opens, or the list of versions. */
@@ -155,7 +156,8 @@ private fun InfoBar(state: PlayerOverlayState, modifier: Modifier) {
         NowBlock(state)
         Spacer(Modifier.height(10.dp))
         Text(
-            "${state.channelPosition} of ${state.channelCount} · Up and Down change channel · OK for options",
+            if (state.paused) "Paused · Press OK to go back to live"
+            else "${state.channelPosition} of ${state.channelCount} · Up and Down change channel · OK for options",
             style = MaterialTheme.typography.bodySmall,
             color = Color(0xFF9A9CA2),
         )

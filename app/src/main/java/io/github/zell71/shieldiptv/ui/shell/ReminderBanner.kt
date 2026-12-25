@@ -48,7 +48,7 @@ fun reminderKey(r: ReminderEntity) = "${r.sourceId}|${r.channelKey}|${r.start}"
 
 /** Watches for due reminders anywhere in the app and offers to switch to the channel. */
 @Composable
-fun ReminderBanner(onWatching: () -> Unit) {
+fun ReminderBanner(onWatching: () -> Unit, onShown: (Boolean) -> Unit = {}) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val reminders by remember { container.repository.allReminders() }.collectAsState(initial = emptyList())
@@ -59,7 +59,9 @@ fun ReminderBanner(onWatching: () -> Unit) {
         }
     }
     var dismissed by remember { mutableStateOf(emptySet<String>()) }
-    val due = dueReminder(reminders, dismissed, now) ?: return
+    val due = dueReminder(reminders, dismissed, now)
+    LaunchedEffect(due != null) { onShown(due != null) }
+    if (due == null) return
     ReminderCard(
         due, now,
         onWatch = {

@@ -12,8 +12,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.focusRequester
+import io.github.zell71.shieldiptv.ui.common.FocusPanel
 import io.github.zell71.shieldiptv.ui.common.FormField
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
@@ -63,7 +71,6 @@ data class LiveTvState(
     val windowEnd: Long,
     val now: Long,
     val nowPlaying: NowPlayingModel?,
-    val focused: FocusedShow?,
     val showHidden: Boolean = false,
     /** Earlier or later in the guide: the label for the day shown, and whether you've moved off now. */
     val dayLabel: String = "TODAY",
@@ -115,12 +122,34 @@ class LiveTvActions(
  * (Favourites first, then the chosen country's categories), then a row per channel.
  */
 @Composable
-fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composable () -> Unit) {
+fun LiveTvContent(
+    state: LiveTvState,
+    actions: LiveTvActions,
+    /** The show the guide is pointing at. Only the header reads it, so moving redraws nothing else. */
+    focused: () -> FocusedShow? = { null },
+    preview: @Composable () -> Unit,
+) {
+    val selectedIndex = state.tabs.indexOfFirst { it.key == state.selectedKey }.coerceAtLeast(0)
+    // The tab that focus moves to when what had it is gone.
+    var focusTab by remember { mutableStateOf<Int?>(null) }
+    val pickerWasOpen = remember { mutableStateOf(state.countryPickerOpen) }
+    LaunchedEffect(state.countryPickerOpen) {
+        if (pickerWasOpen.value && !state.countryPickerOpen) focusTab = state.tabs.indexOfFirst { it.key == COUNTRY_KEY }.coerceAtLeast(0)
+        pickerWasOpen.value = state.countryPickerOpen
+    }
+    // When the last channel leaves a list, such as Favourites, its rows go and take focus with them.
+    val grid = remember { GridFocus() }
+    val emptied = remember(state.rows.isEmpty()) { state.rows.isEmpty() && (grid.inside || grid.menuKey != null) }
+    LaunchedEffect(emptied, state.menu == null) {
+        if (emptied && state.menu == null) {
+            grid.menuKey = null
+            focusTab = selectedIndex
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            GuideHeader(state.focused, state.nowPlaying, preview, actions.openFullScreen)
+            GuideHeader(focused, state.nowPlaying, preview, actions.openFullScreen)
             Spacer(Modifier.height(12.dp))
-            val selectedIndex = state.tabs.indexOfFirst { it.key == state.selectedKey }.coerceAtLeast(0)
             Row(Modifier.fillMaxSize()) {
                 // Categories run down the left, like a TV guide, with the channels beside them.
                 SideTabs(
@@ -131,6 +160,8 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                         if (tab.key == COUNTRY_KEY) actions.openCountryPicker() else actions.selectTab(tab.key)
                     },
                     previewFocusedIndex = state.previewFocusedTab,
+                    moveFocusTo = focusTab,
+                    onFocusMoved = { focusTab = null },
                     modifier = Modifier.width(220.dp).fillMaxHeight(),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -162,6 +193,8 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
                             onFocusRestored = actions.focusRestored,
                             onGoBack = if (state.canGoBack) ({ actions.shiftWindow(-1) }) else null,
                             onGoForward = if (state.canGoForward) ({ actions.shiftWindow(1) }) else null,
+                            menuOpen = state.menu != null,
+                            focus = grid,
                         )
                     }
                 }
@@ -179,11 +212,9 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
         // Back from earlier or later in the guide returns to now first, then leaves as usual.
         BackHandler(enabled = state.movedFromNow && state.menu == null && !state.countryPickerOpen, onBack = actions.backToNow)
         state.menu?.let { menu ->
-            BackHandler(onBack = actions.closeMenu)
             ChannelMenu(menu, actions, Modifier.align(Alignment.Center))
         }
         if (state.countryPickerOpen) {
-            BackHandler(onBack = actions.closeCountryPicker)
             CountryPicker(state, actions, Modifier.align(Alignment.CenterStart))
         }
     }
@@ -192,23 +223,27 @@ fun LiveTvContent(state: LiveTvState, actions: LiveTvActions, preview: @Composab
 /** Countries from the category names (UK, US and so on), pinned ones first. Hold OK to pin. */
 @Composable
 private fun CountryPicker(state: LiveTvState, actions: LiveTvActions, modifier: Modifier) {
-    Column(
-        modifier.width(360.dp).fillMaxHeight().background(Color(0xFF1A1B1F), RoundedCornerShape(16.dp)).ignoreHeldOk().padding(16.dp),
-    ) {
+    val sources = if (state.sources.size > 1) state.sources else emptyList()
+    val chosen = state.countries.indexOfFirst { it.code == state.country }.coerceAtLeast(0)
+    // Opens with the chosen country in view, a couple of rows down so you can see there's more above.
+    val listState = rememberLazyListState((sources.size + chosen - 2).coerceAtLeast(0))
+    FocusPanel(
+        onBack = actions.closeCountryPicker,
+        modifier = modifier.width(360.dp).fillMaxHeight().background(Color(0xFF1A1B1F), RoundedCornerShape(16.dp)).ignoreHeldOk().padding(16.dp),
+    ) { start ->
         Text("Countries", style = MaterialTheme.typography.titleLarge)
         Text("Hold OK on a country to pin it to the top", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(8.dp))
-        LazyColumn {
-            if (state.sources.size > 1) {
-                state.sources.forEach { (id, name) ->
-                    item(key = "source-$id") {
-                        ListItem(selected = id == state.sourceId, onClick = { actions.chooseSource(id) }, headlineContent = { Text(name) }, overlineContent = { Text("Source") })
-                    }
+        LazyColumn(state = listState) {
+            sources.forEach { (id, name) ->
+                item(key = "source-$id") {
+                    ListItem(selected = id == state.sourceId, onClick = { actions.chooseSource(id) }, headlineContent = { Text(name) }, overlineContent = { Text("Source") })
                 }
             }
-            state.countries.forEach { group ->
+            state.countries.forEachIndexed { i, group ->
                 item(key = "country-${group.code}") {
                     ListItem(
+                        modifier = if (i == chosen) Modifier.focusRequester(start) else Modifier,
                         selected = group.code == state.country,
                         onClick = { actions.chooseCountry(group.code) },
                         onLongClick = { actions.togglePinned(group.code) },
@@ -235,6 +270,7 @@ private fun CountryPicker(state: LiveTvState, actions: LiveTvActions, modifier: 
             }
             item(key = "show-hidden") {
                 ListItem(
+                    modifier = if (state.countries.isEmpty()) Modifier.focusRequester(start) else Modifier,
                     selected = false,
                     onClick = actions.toggleShowHidden,
                     headlineContent = { Text(if (state.showHidden) "Leave hidden categories out" else "Show hidden categories") },
@@ -281,23 +317,26 @@ private fun CompactButton(label: String, highlighted: Boolean = false, onClick: 
 /** Hold OK on a channel: add it to Favourites or to one of your own groups, or start a new group. */
 @Composable
 private fun ChannelMenu(menu: ChannelMenuState, actions: LiveTvActions, modifier: Modifier) {
-    Column(
-        modifier.width(440.dp).background(Color(0xFF1A1B1F), RoundedCornerShape(16.dp)).ignoreHeldOk().padding(18.dp),
-    ) {
+    FocusPanel(
+        onBack = actions.closeMenu,
+        modifier = modifier.width(440.dp).background(Color(0xFF1A1B1F), RoundedCornerShape(16.dp)).ignoreHeldOk().padding(18.dp),
+        page = menu.naming,
+    ) { start ->
         Text(menu.channelName, style = MaterialTheme.typography.titleLarge, maxLines = 1)
         Spacer(Modifier.height(8.dp))
         if (menu.naming) {
-            FormField(label = "New group name", value = menu.newName, onValueChange = actions.menuNewName)
+            FormField(label = "New group name", value = menu.newName, onValueChange = actions.menuNewName, focus = start)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = actions.menuSaveNewGroup, enabled = menu.newName.isNotBlank()) { Text("Make group") }
                 OutlinedButton(onClick = actions.closeMenu) { Text("Cancel") }
             }
-            return@Column
+            return@FocusPanel
         }
         LazyColumn(Modifier.heightIn(max = 420.dp)) {
             item(key = "fav") {
                 ListItem(
+                    modifier = Modifier.focusRequester(start),
                     selected = false,
                     onClick = actions.menuFavourite,
                     headlineContent = { Text(if (menu.favourite) "Remove from Favourites" else "Add to Favourites") },

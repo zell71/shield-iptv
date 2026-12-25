@@ -5,6 +5,9 @@ import androidx.tv.material3.Border
 import androidx.tv.material3.Glow
 import io.github.zell71.shieldiptv.ui.common.ChosenOutline
 import io.github.zell71.shieldiptv.ui.common.FocusFill
+import io.github.zell71.shieldiptv.ui.common.FocusPanel
+import io.github.zell71.shieldiptv.ui.common.LocalClock
+import io.github.zell71.shieldiptv.ui.common.requestWhenReady
 
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -23,7 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,9 +55,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.domain.NavLayout
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 enum class Destination(val label: String, val icon: String) {
@@ -69,7 +71,9 @@ enum class Destination(val label: String, val icon: String) {
 
 /** Home and Settings always stay in the menu, so there's always a way back to everything else. */
 val LockedDestinations = setOf(Destination.Home.name, Destination.Settings.name)
-val AllDestinationKeys = Destination.entries.map { it.name }
+
+/** Recordings isn't built yet, so it's left out. Its name stays in the list above for menus saved with it. */
+val AllDestinationKeys = (Destination.entries - Destination.Recordings).map { it.name }
 
 val RailWidth: Dp = 96.dp
 private val OpenWidth: Dp = 270.dp
@@ -107,21 +111,25 @@ fun SideNav(
     forcedUi: NavUi? = null,
     playlists: List<PlaylistChoice> = emptyList(),
     activePlaylist: Long? = null,
+    /** Placed on the chosen item, so the app can start there. */
+    startFocus: FocusRequester = remember { FocusRequester() },
     content: @Composable () -> Unit,
 ) {
     var ui by remember { mutableStateOf(NavUi()) }
     // Where focus goes back to when a dialog closes, since the dialog took it away from the menu.
-    var returnTo by remember { mutableStateOf<Destination?>(null) }
+    var returnTo by remember { mutableStateOf<FocusRequester?>(null) }
     val rowFocus = remember { Destination.entries.associateWith { FocusRequester() } }
+    val moreFocus = remember { FocusRequester() }
+    val playlistFocus = remember { FocusRequester() }
     LaunchedEffect(returnTo, ui.optionsFor, ui.moreOpen, ui.playlistsOpen) {
         val target = returnTo
         if (target != null && ui.optionsFor == null && !ui.moreOpen && !ui.playlistsOpen) {
-            delay(50)
-            runCatching { rowFocus.getValue(target).requestFocus() }
+            // Its place in the menu can be gone, such as More once everything is pinned again.
+            if (!target.requestWhenReady()) rowFocus.getValue(Destination.Home).requestWhenReady()
             returnTo = null
         }
     }
-    fun closeDialogs(change: (NavUi) -> NavUi, focus: Destination?) {
+    fun closeDialogs(change: (NavUi) -> NavUi, focus: FocusRequester) {
         ui = change(ui)
         returnTo = focus
     }
@@ -168,7 +176,7 @@ fun SideNav(
             val title = active?.name ?: "Shield IPTV"
             Surface(
                 onClick = { if (playlists.size > 1) ui = ui.copy(playlistsOpen = true) },
-                modifier = Modifier.fillMaxWidth().height(44.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp).focusRequester(playlistFocus),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(22.dp)),
                 colors = ClickableSurfaceDefaults.colors(
                     containerColor = Color.Transparent,
@@ -190,7 +198,7 @@ fun SideNav(
                             if (playlists.size > 1) Text("  ▾", style = MaterialTheme.typography.titleMedium)
                         }
                         Spacer(Modifier.width(12.dp))
-                        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), style = MaterialTheme.typography.titleSmall)
+                        Text(LocalClock.current.time(now), style = MaterialTheme.typography.titleSmall)
                     } else {
                         Text(title.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     }
@@ -200,7 +208,8 @@ fun SideNav(
             pinned.forEach { destination ->
                 NavRow(
                     destination = destination,
-                    focusRequester = rowFocus.getValue(destination),
+                    modifier = Modifier.focusRequester(rowFocus.getValue(destination))
+                        .then(if (destination == selected) Modifier.focusRequester(startFocus) else Modifier),
                     selected = destination == selected,
                     ui = shown,
                     onClick = {
@@ -214,7 +223,7 @@ fun SideNav(
             if (more.isNotEmpty()) {
                 NavRow(
                     destination = null,
-                    focusRequester = remember { FocusRequester() },
+                    modifier = Modifier.focusRequester(moreFocus),
                     selected = false,
                     ui = shown,
                     onClick = { ui = ui.copy(moreOpen = true) },
@@ -237,17 +246,20 @@ fun SideNav(
                     add("Reorder")
                     add("Cancel")
                 },
-                onChoose = { choice ->
+                onChoose = { position ->
+                    // Unpin is left out for the items that always stay, so Reorder comes first there.
+                    val choice = if (destination.name in LockedDestinations) position + 1 else position
                     when (choice) {
-                        "Unpin" -> {
+                        0 -> {
                             actions.setLayout(layout.unpin(destination.name, LockedDestinations))
-                            closeDialogs({ it.copy(optionsFor = null, handleFor = null) }, selected.takeIf { it != destination } ?: Destination.Home)
+                            // It has just moved under More.
+                            closeDialogs({ it.copy(optionsFor = null, handleFor = null) }, moreFocus)
                         }
-                        "Reorder" -> closeDialogs({ it.copy(optionsFor = null, handleFor = null, reordering = destination) }, destination)
-                        else -> closeDialogs({ it.copy(optionsFor = null, handleFor = null) }, destination)
+                        1 -> closeDialogs({ it.copy(optionsFor = null, handleFor = null, reordering = destination) }, rowFocus.getValue(destination))
+                        else -> closeDialogs({ it.copy(optionsFor = null, handleFor = null) }, rowFocus.getValue(destination))
                     }
                 },
-                onDismiss = { closeDialogs({ it.copy(optionsFor = null, handleFor = null) }, destination) },
+                onDismiss = { closeDialogs({ it.copy(optionsFor = null, handleFor = null) }, rowFocus.getValue(destination)) },
                 note = if (destination.name in LockedDestinations) "${destination.label} always stays in the menu." else null,
             )
         }
@@ -256,12 +268,13 @@ fun SideNav(
             OptionsDialog(
                 title = "Playlists",
                 choices = playlists.map { (if (it.id == active?.id) "✓  " else "") + it.name },
-                onChoose = { label ->
-                    val picked = playlists.firstOrNull { label.removePrefix("✓  ") == it.name }
-                    if (picked != null) actions.choosePlaylist(picked.id)
-                    closeDialogs({ it.copy(playlistsOpen = false) }, selected)
+                startOn = playlists.indexOfFirst { it.id == active?.id }.coerceAtLeast(0),
+                // By position, because two playlists can share a name.
+                onChoose = { position ->
+                    playlists.getOrNull(position)?.let { actions.choosePlaylist(it.id) }
+                    closeDialogs({ it.copy(playlistsOpen = false) }, playlistFocus)
                 },
-                onDismiss = { closeDialogs({ it.copy(playlistsOpen = false) }, selected) },
+                onDismiss = { closeDialogs({ it.copy(playlistsOpen = false) }, playlistFocus) },
                 note = "Home, Live TV, Movies and Series show the playlist you pick. Add or remove playlists in Settings.",
             )
         }
@@ -269,12 +282,15 @@ fun SideNav(
         if (shown.moreOpen) {
             MoreDialog(
                 items = more,
-                onOpen = { ui = NavUi(); actions.select(it) },
+                onOpen = {
+                    actions.select(it)
+                    closeDialogs({ it.copy(moreOpen = false) }, moreFocus)
+                },
                 onPin = { d ->
                     actions.setLayout(layout.pin(d.name))
-                    if (more.size == 1) closeDialogs({ it.copy(moreOpen = false) }, d)
+                    if (more.size == 1) closeDialogs({ it.copy(moreOpen = false) }, rowFocus.getValue(d))
                 },
-                onDismiss = { closeDialogs({ it.copy(moreOpen = false) }, selected) },
+                onDismiss = { closeDialogs({ it.copy(moreOpen = false) }, moreFocus) },
             )
         }
     }
@@ -283,7 +299,7 @@ fun SideNav(
 @Composable
 private fun NavRow(
     destination: Destination?,
-    focusRequester: FocusRequester,
+    modifier: Modifier,
     selected: Boolean,
     ui: NavUi,
     onClick: () -> Unit,
@@ -315,10 +331,9 @@ private fun NavRow(
         }
         Surface(
             onClick = onClick,
-            modifier = Modifier
+            modifier = modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .focusRequester(focusRequester)
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when {
@@ -366,19 +381,23 @@ private fun NavRow(
 private fun OptionsDialog(
     title: String,
     choices: List<String>,
-    onChoose: (String) -> Unit,
+    /** Gets the position picked, since two choices can read the same. */
+    onChoose: (Int) -> Unit,
     onDismiss: () -> Unit,
     note: String? = null,
+    startOn: Int = 0,
 ) {
-    BackHandler(onBack = onDismiss)
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Color(0xF0101114)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(460.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FocusPanel(
+            onBack = onDismiss,
+            modifier = Modifier.width(460.dp).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { start ->
             Text(title, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             choices.forEachIndexed { i, choice ->
-                DialogButton(choice, Modifier.then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { onChoose(choice) }
+                DialogButton(choice, if (i == startOn) Modifier.focusRequester(start) else Modifier) { onChoose(i) }
             }
             note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
@@ -392,17 +411,21 @@ private fun MoreDialog(
     onPin: (Destination) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BackHandler(onBack = onDismiss)
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Color(0xF0101114)), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(560.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FocusPanel(
+            onBack = onDismiss,
+            // Pinning an item takes its row away, so focus moves to the first one that's left.
+            page = items.size,
+            modifier = Modifier.width(560.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { start ->
             Text("More", style = MaterialTheme.typography.headlineMedium)
             Text("Items you unpinned from the menu", style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
             items.forEachIndexed { i, d ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    DialogButton("${d.icon}  ${d.label}", Modifier.weight(1f).then(if (i == 0) Modifier.focusRequester(first) else Modifier)) { onOpen(d) }
+                    DialogButton("${d.icon}  ${d.label}", Modifier.weight(1f).then(if (i == 0) Modifier.focusRequester(start) else Modifier)) { onOpen(d) }
                     DialogButton("Pin", Modifier.width(140.dp)) { onPin(d) }
                 }
             }

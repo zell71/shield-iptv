@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -145,8 +146,15 @@ fun SideTabs(
     onClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
     previewFocusedIndex: Int? = null,
+    /** Moves focus to this tab, then calls [onFocusMoved]. */
+    moveFocusTo: Int? = null,
+    onFocusMoved: () -> Unit = {},
 ) {
     val requesters = remember(labels.size) { List(labels.size) { FocusRequester() } }
+    LaunchedEffect(moveFocusTo, labels.size) {
+        requesters.getOrNull(moveFocusTo ?: return@LaunchedEffect)?.requestWhenReady()
+        onFocusMoved()
+    }
     @Suppress("DEPRECATION")
     Column(
         modifier

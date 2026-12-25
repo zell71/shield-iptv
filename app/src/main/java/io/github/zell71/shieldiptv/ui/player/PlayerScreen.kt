@@ -29,20 +29,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import io.github.zell71.shieldiptv.ui.common.LocalClock
 import io.github.zell71.shieldiptv.ui.common.isOk
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.Date
 
 /**
  * Full-screen player. Up and Down change channel through the list you came from. Left and Right step
  * through the channel's versions. A press of OK, once you let go, opens the options menu, where
- * Versions lists the channel's versions. Back closes what's open, then returns to the guide.
+ * Versions lists the channel's versions. Back closes what's open, then returns to the guide. The remote's
+ * channel, play, pause and stop keys work too.
  */
 @Composable
-fun PlayerScreen(onBack: () -> Unit) {
+fun PlayerScreen(onBack: () -> Unit, bannerOpen: Boolean = false) {
     val container = LocalAppContainer.current
     val playback = container.playback
+    val clock = LocalClock.current
     val playing by playback.state.collectAsState()
     val s = playing
     if (s == null) {
@@ -87,7 +87,8 @@ fun PlayerScreen(onBack: () -> Unit) {
     val isFavourite = favourites.any { it.channelKey == s.channel.key }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(panel) { if (panel == PlayerPanel.None) focus.requestFocus() }
+    // A reminder's banner takes focus while it's up, so it's asked for again when the banner goes.
+    LaunchedEffect(panel, bannerOpen) { if (panel == PlayerPanel.None && !bannerOpen) focus.requestFocus() }
 
     val position = s.versions.indexOfFirst { it.variant.streamId == s.currentStreamId }
     val overlay = PlayerOverlayState(
@@ -103,8 +104,9 @@ fun PlayerScreen(onBack: () -> Unit) {
         nextTitle = next?.title,
         error = s.error,
         nowProgress = current?.let { ((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f) },
-        nowTimes = current?.let { "${clock.format(Date(it.start))} – ${clock.format(Date(it.stop))}" },
+        nowTimes = current?.let { "${clock.time(it.start)} – ${clock.time(it.stop)}" },
         favourite = isFavourite,
+        paused = s.paused,
     )
 
     Box(
@@ -124,15 +126,19 @@ fun PlayerScreen(onBack: () -> Unit) {
                         KeyEventType.KeyDown -> if (event.nativeKeyEvent.repeatCount == 0) okPressed = true
                         KeyEventType.KeyUp -> if (okPressed) {
                             okPressed = false
-                            panel = PlayerPanel.Menu
+                            if (s.paused) playback.resume() else panel = PlayerPanel.Menu
                         }
                     }
                     return@onKeyEvent true
                 }
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
-                    Key.DirectionUp -> { playback.stepChannel(-1); true }
-                    Key.DirectionDown -> { playback.stepChannel(1); true }
+                    Key.DirectionUp, Key.ChannelDown -> { playback.stepChannel(-1); true }
+                    Key.DirectionDown, Key.ChannelUp -> { playback.stepChannel(1); true }
+                    Key.MediaPlay -> { playback.resume(); true }
+                    Key.MediaPause -> { playback.pause(); true }
+                    Key.MediaPlayPause -> { if (s.paused) playback.resume() else playback.pause(); true }
+                    Key.MediaStop -> { playback.stop(); true }
                     Key.DirectionLeft -> { playback.stepVersion(-1); infoVisible = true; infoNonce++; true }
                     Key.DirectionRight -> { playback.stepVersion(1); infoVisible = true; infoNonce++; true }
                     else -> false
@@ -142,7 +148,7 @@ fun PlayerScreen(onBack: () -> Unit) {
         VideoSurface(playback.player, Modifier.fillMaxSize())
         PlayerOverlay(
             state = overlay,
-            infoVisible = infoVisible || s.error != null,
+            infoVisible = infoVisible || s.error != null || s.paused,
             panel = panel,
             versions = s.versions,
             currentStreamId = s.currentStreamId,
@@ -162,5 +168,3 @@ fun PlayerScreen(onBack: () -> Unit) {
         )
     }
 }
-
-private val clock get() = SimpleDateFormat("h:mm a", Locale.getDefault())

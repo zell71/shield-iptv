@@ -1,5 +1,8 @@
 package io.github.zell71.shieldiptv.ui.live
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -20,12 +23,13 @@ import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.LocalAppContainer
 import io.github.zell71.shieldiptv.data.guide.GuideLayout
 import io.github.zell71.shieldiptv.data.guide.GuideProgramme
+import io.github.zell71.shieldiptv.data.secure.KeyUnreadableException
 import io.github.zell71.shieldiptv.data.toInfo
 import io.github.zell71.shieldiptv.domain.CategoryGrouping
 import io.github.zell71.shieldiptv.domain.Catchup
-import io.github.zell71.shieldiptv.domain.ChannelMerging
 import io.github.zell71.shieldiptv.domain.CountryGroup
 import io.github.zell71.shieldiptv.domain.MergedChannel
+import io.github.zell71.shieldiptv.ui.common.LocalClock
 import io.github.zell71.shieldiptv.ui.common.VideoSurface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -84,9 +88,9 @@ fun guideDayLabel(windowStart: Long, now: Long): String {
     }
 }
 
-/** How far the guide can move: a week back for catch-up, two days ahead. In 2-hour steps. */
-const val EARLIEST_STEP = -84
-const val LATEST_STEP = 24
+/** The guide moves in 2-hour steps: as far back as the channels keep past shows, and two days ahead. */
+const val STEPS_PER_DAY = 12
+const val LATEST_STEP = 2 * STEPS_PER_DAY
 
 @Composable
 fun LiveTvScreen(
@@ -129,10 +133,19 @@ fun LiveTvScreen(
     var step by rememberSaveable { mutableIntStateOf(0) }
     // The channel to put focus back on when you come back from full screen.
     var restoreKey by rememberSaveable { mutableStateOf<String?>(null) }
+    // Full screen can end on another channel, and then focus goes to that one.
+    var restorePlaying by rememberSaveable { mutableStateOf(false) }
     val goFullScreen = {
         restoreKey = playing?.channel?.key
+        restorePlaying = true
         onFullScreen()
     }
+    val clock = LocalClock.current
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (!allowed) notice = "Reminder set. It shows only while this app is open, because notifications are off."
+    }
+    val daysBack by remember(sourceId) { repo.guideDaysBack(sourceId) }.collectAsState(initial = 1)
+    val earliestStep = -daysBack * STEPS_PER_DAY
     var menuIndex by remember { mutableStateOf<Int?>(null) }
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
@@ -149,21 +162,22 @@ fun LiveTvScreen(
     var chosenCountry by rememberSaveable(sourceId) { mutableStateOf<String?>(null) }
     val country = chosenCountry ?: groups.firstOrNull()?.code
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
-    val tabs = guideTabs(groups, country, favouritesOnly, ui.showHidden, groupRows.map { it.id to it.name })
+    val tabs = remember(groups, country, favouritesOnly, ui.showHidden, groupRows) {
+        guideTabs(groups, country, favouritesOnly, ui.showHidden, groupRows.map { it.id to it.name })
+    }
 
     var chosenKey by rememberSaveable(sourceId, favouritesOnly) { mutableStateOf<String?>(null) }
     val selectedKey = chosenKey?.takeIf { k -> tabs.any { it.key == k } }
         ?: if (favouritesOnly || favouriteRows.isNotEmpty()) FAVOURITES_KEY else tabs.getOrNull(2)?.key
-    val selectedCategory = groups.flatMap { it.categories }.firstOrNull { it.key == selectedKey }
+    val selectedCategory = remember(groups, selectedKey) { groups.flatMap { it.categories }.firstOrNull { it.key == selectedKey } }
 
-    val categoryChannelRows by remember(sourceId, selectedCategory?.key) {
-        if (selectedCategory == null) flowOf(emptyList()) else repo.channels(sourceId, selectedCategory.categoryIds)
+    val categoryChannels by remember(sourceId, selectedCategory?.key, selectedCategory?.categoryIds) {
+        if (selectedCategory == null) flowOf(emptyList()) else repo.mergedChannels(sourceId, selectedCategory.categoryIds)
     }.collectAsState(initial = emptyList())
     val selectedGroupId = selectedKey?.takeIf { it.startsWith(GROUP_PREFIX) }?.removePrefix(GROUP_PREFIX)?.toLongOrNull()
     val groupChannels by remember(selectedGroupId) {
         if (selectedGroupId == null) flowOf(emptyList()) else repo.groupChannels(selectedGroupId)
     }.collectAsState(initial = emptyList())
-    val categoryChannels = remember(categoryChannelRows) { ChannelMerging.merge(categoryChannelRows.map { it.toInfo() }) }
     val channels: List<MergedChannel> = when {
         selectedKey == FAVOURITES_KEY -> favouriteChannels
         selectedGroupId != null -> groupChannels
@@ -172,7 +186,8 @@ fun LiveTvScreen(
 
     val windowStart = GuideLayout.windowStart(now) + step * GUIDE_WINDOW_MS
     val windowEnd = windowStart + GUIDE_WINDOW_MS
-    val guideIds = channels.mapNotNull { it.guideId }.distinct() + listOfNotNull(playing?.channel?.guideId)
+    val playingGuideId = playing?.channel?.guideId
+    val guideIds = remember(channels, playingGuideId) { (channels.mapNotNull { it.guideId } + listOfNotNull(playingGuideId)).distinct() }
     // Keeps the last shows while the next window loads, so moving through time doesn't blank the
     // guide and lose your place.
     var programmes by remember(sourceId) { mutableStateOf(emptyList<GuideProgramme>()) }
@@ -180,9 +195,8 @@ fun LiveTvScreen(
         repo.programmes(sourceId, guideIds, windowStart - 6 * 60 * 60 * 1000L, windowEnd + 6 * 60 * 60 * 1000L)
             .collect { programmes = it }
     }
-    val byGuideId = programmes.groupBy { it.channelId }
-    val favouriteKeys = favouriteRows.map { it.channelKey }.toSet()
-    val remindersByChannel = reminderRows.groupBy({ it.channelKey }, { it.start })
+    val favouriteKeys = remember(favouriteRows) { favouriteRows.map { it.channelKey }.toSet() }
+    val reminders = remember(reminderRows) { reminderRows.groupBy({ it.channelKey }, { it.start }).mapValues { it.value.toSet() } }
 
     if (categoryRows.isEmpty()) {
         Message(
@@ -195,8 +209,9 @@ fun LiveTvScreen(
         return
     }
 
+    val playingShows = remember(programmes, playingGuideId) { programmes.filter { it.channelId == playingGuideId } }
     val nowPlaying = playing?.takeIf { it.sourceId == sourceId }?.let { p ->
-        val (current, next) = GuideLayout.nowAndNext(byGuideId[p.channel.guideId].orEmpty(), now)
+        val (current, next) = GuideLayout.nowAndNext(playingShows, now)
         NowPlayingModel(
             channelName = p.channel.name,
             programmeTitle = current?.title,
@@ -205,15 +220,9 @@ fun LiveTvScreen(
         )
     }
 
-    val rows = channels.map { c ->
-        GuideRowModel(
-            channel = c,
-            programmes = byGuideId[c.guideId].orEmpty(),
-            favourite = c.key in favouriteKeys,
-            playing = playing?.sourceId == sourceId && playing?.channel?.key == c.key,
-            reminderStarts = remindersByChannel[c.key].orEmpty().toSet(),
-        )
-    }
+    val playingKey = playing?.takeIf { it.sourceId == sourceId }?.channel?.key
+    val rows = rememberGuideRows(GuideRowInputs(channels, programmes, favouriteKeys, reminders, playingKey))
+    // Changed by every arrow press, so they're read only inside the header, never here.
     var focusedRow by remember(selectedKey) { mutableStateOf(0) }
     var focusedProgramme by remember(selectedKey) { mutableStateOf<GuideProgramme?>(null) }
 
@@ -230,7 +239,6 @@ fun LiveTvScreen(
         windowEnd = windowEnd,
         now = now,
         nowPlaying = nowPlaying,
-        focused = focusedShow(rows, focusedRow, focusedProgramme, now),
         showHidden = ui.showHidden,
         dayLabel = guideDayLabel(windowStart, now),
         movedFromNow = step != 0,
@@ -245,8 +253,8 @@ fun LiveTvScreen(
             )
         },
         notice = notice,
-        restoreFocusKey = restoreKey?.let { playing?.channel?.key ?: it },
-        canGoBack = step > EARLIEST_STEP,
+        restoreFocusKey = restoreKey?.let { key -> if (restorePlaying) playing?.channel?.key ?: key else key },
+        canGoBack = step > earliestStep,
         canGoForward = step < LATEST_STEP,
     )
 
@@ -280,15 +288,21 @@ fun LiveTvScreen(
                     channel == null -> Unit
                     // A show that already aired plays from the start, if the channel keeps an archive.
                     p.stop <= now -> scope.launch {
-                        val url = repo.catchupUrl(sourceId, channel, p, System.currentTimeMillis())
+                        val url = try {
+                            repo.catchupUrl(sourceId, channel, p, System.currentTimeMillis())
+                        } catch (e: KeyUnreadableException) {
+                            notice = e.message
+                            return@launch
+                        }
                         if (url == null) {
                             notice = if (channel.archiveDays > 0) "That show is older than ${channel.name} keeps" else "${channel.name} doesn't keep past shows"
                         } else {
-                            val aired = java.text.SimpleDateFormat("EEE d MMM, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(p.start))
+                            restoreKey = channel.key
+                            restorePlaying = false
                             onReplay(
                                 io.github.zell71.shieldiptv.ui.media.PlayRequest(
                                     sourceId = sourceId, kind = "catchup", id = "${channel.key}@${p.start}", extension = "ts",
-                                    title = p.title, posterUrl = channel.logoUrl, catchupUrl = url, subtitle = "${channel.name} · aired $aired",
+                                    title = p.title, posterUrl = channel.logoUrl, catchupUrl = url, subtitle = "${channel.name} · aired ${clock.dayAndTime(p.start)}",
                                 )
                             )
                         }
@@ -299,10 +313,14 @@ fun LiveTvScreen(
                         val reminder = io.github.zell71.shieldiptv.data.db.ReminderEntity(sourceId, channel.key, p.start, p.stop, channel.name, p.title)
                         if (set) container.reminderScheduler.schedule(reminder) else container.reminderScheduler.cancel(reminder)
                         notice = if (set) "I'll remind you before ${p.title} starts" else "Reminder removed"
+                        if (set && container.reminderScheduler.shouldAskToNotify()) {
+                            // Some TVs have no screen for the question, and then only the banner in the app shows.
+                            runCatching { askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        }
                     }
                 }
             },
-            shiftWindow = { delta -> step = (step + delta).coerceIn(EARLIEST_STEP, LATEST_STEP) },
+            shiftWindow = { delta -> step = (step + delta).coerceIn(earliestStep, LATEST_STEP) },
             backToNow = { step = 0 },
             openMenu = { index -> menuIndex = index; naming = false; newName = "" },
             closeMenu = { menuIndex = null; naming = false },
@@ -350,9 +368,10 @@ fun LiveTvScreen(
                 }
             },
             openFullScreen = { if (playing != null) goFullScreen() },
-            focusRestored = { restoreKey = null },
+            focusRestored = { restoreKey = null; restorePlaying = false },
             refreshGuide = { container.appScope.launch { repo.refreshGuide(sourceId, force = true) } },
         ),
+        focused = { focusedShow(rows, focusedRow, focusedProgramme, now) },
         preview = { VideoSurface(playback.player, Modifier.fillMaxSize()) },
     )
 }

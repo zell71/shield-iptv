@@ -33,9 +33,11 @@
                 android:resource="@xml/update_paths" />
         </provider>
 
+        <!-- A remote, keyboard or controller connecting mustn't restart the app and stop what's playing. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

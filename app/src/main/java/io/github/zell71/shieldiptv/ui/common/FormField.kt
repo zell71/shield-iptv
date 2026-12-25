@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -34,6 +36,8 @@ fun FormField(
     onValueChange: (String) -> Unit,
     secret: Boolean = false,
     modifier: Modifier = Modifier,
+    /** Placed on the box itself, so a form can start there. */
+    focus: FocusRequester? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -51,7 +55,7 @@ fun FormField(
                 keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri,
                 imeAction = ImeAction.Next,
             ),
-            modifier = Modifier
+            modifier = (if (focus != null) Modifier.focusRequester(focus) else Modifier)
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused }
                 .border(

@@ -22,20 +22,20 @@ import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.data.update.UpdatePhase
 import io.github.zell71.shieldiptv.data.update.UpdateUiState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import io.github.zell71.shieldiptv.ui.common.LocalClock
 
 class UpdateActions(
     val check: () -> Unit = {},
     val download: () -> Unit = {},
     val install: () -> Unit = {},
+    val includeTests: (Boolean) -> Unit = {},
 )
 
 /** The app's version and updates, at the top of Settings. */
 @Composable
 fun UpdateCard(state: UpdateUiState, actions: UpdateActions, modifier: Modifier = Modifier) {
     val gold = MaterialTheme.colorScheme.primary
+    val clock = LocalClock.current
     Row(
         modifier.fillMaxWidth().background(Color(0xFF1C1D21), RoundedCornerShape(12.dp)).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -55,7 +55,7 @@ fun UpdateCard(state: UpdateUiState, actions: UpdateActions, modifier: Modifier 
                 color = if (state.phase == UpdatePhase.Available || state.phase == UpdatePhase.Ready) gold else Color.White,
             )
             Spacer(Modifier.height(2.dp))
-            val checked = state.checkedAt?.let { " · Last looked ${SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(it))}" }.orEmpty()
+            val checked = state.checkedAt?.let { " · Last looked ${clock.dayAndTime(it)}" }.orEmpty()
             Text(
                 state.message ?: when (state.phase) {
                     UpdatePhase.Available -> "You have ${state.currentVersion}. Android asks you to confirm before it installs."
@@ -74,6 +74,11 @@ fun UpdateCard(state: UpdateUiState, actions: UpdateActions, modifier: Modifier 
         }
         Spacer(Modifier.width(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (state.phase != UpdatePhase.Checking && state.phase != UpdatePhase.Downloading) {
+                OutlinedButton(onClick = { actions.includeTests(!state.includeTests) }) {
+                    Text(if (state.includeTests) "Test builds: on" else "Test builds: off")
+                }
+            }
             when (state.phase) {
                 UpdatePhase.Available -> Button(onClick = actions.download) { Text("Download") }
                 UpdatePhase.Ready -> Button(onClick = actions.install) { Text("Install") }

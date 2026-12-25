@@ -1,6 +1,7 @@
 package io.github.zell71.shieldiptv.ui.media
 
 import io.github.zell71.shieldiptv.ui.common.PillTabs
+import io.github.zell71.shieldiptv.ui.common.requestWhenReady
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -69,6 +74,8 @@ class MediaDetailActions(
 /** A movie or a series: backdrop, details and Play or Resume, and for a series its seasons and episodes. */
 @Composable
 fun MediaDetailContent(state: MediaDetailState, actions: MediaDetailActions) {
+    val start = remember { FocusRequester() }
+    LaunchedEffect(Unit) { start.requestWhenReady() }
     Box(Modifier.fillMaxSize()) {
         state.backdropUrl?.let { url ->
             MediaPicture(state.title, url, Modifier.fillMaxWidth().height(360.dp).clip(RoundedCornerShape(16.dp)))
@@ -99,12 +106,12 @@ fun MediaDetailContent(state: MediaDetailState, actions: MediaDetailActions) {
                     }
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        if (state.resumeLabel != null) {
-                            Button(onClick = actions.resume) { Text("▶  ${state.resumeLabel}") }
-                            OutlinedButton(onClick = actions.play) { Text(state.playLabel) }
-                        } else {
-                            Button(onClick = actions.play) { Text("▶  ${state.playLabel}") }
-                        }
+                        // One button for both, so it keeps focus when the saved place loads a moment later.
+                        Button(
+                            onClick = if (state.resumeLabel != null) actions.resume else actions.play,
+                            modifier = Modifier.focusRequester(start),
+                        ) { Text("▶  ${state.resumeLabel ?: state.playLabel}") }
+                        if (state.resumeLabel != null) OutlinedButton(onClick = actions.play) { Text(state.playLabel) }
                     }
                     state.credit?.let {
                         Spacer(Modifier.height(10.dp))

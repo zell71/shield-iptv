@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,7 +26,8 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import io.github.zell71.shieldiptv.ui.common.ChannelLogo
 
 /** One movie, series or episode in a row. */
@@ -43,20 +48,24 @@ fun MediaPicture(title: String, url: String?, modifier: Modifier = Modifier, cro
         ChannelLogo(title, null, modifier)
         return
     }
-    SubcomposeAsyncImage(
-        model = url,
-        contentDescription = title,
-        contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-        modifier = modifier,
-        error = { ChannelLogo(title, null, Modifier.fillMaxSize()) },
-        loading = { ChannelLogo(title, null, Modifier.fillMaxSize()) },
-    )
+    // The tile shows until the picture has loaded, and stays if it can't.
+    var loaded by remember(url) { mutableStateOf(false) }
+    Box(modifier) {
+        if (!loaded) ChannelLogo(title, null, Modifier.fillMaxSize())
+        AsyncImage(
+            model = url,
+            contentDescription = title,
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+            onState = { loaded = it is AsyncImagePainter.State.Success },
+        )
+    }
 }
 
 @Composable
-fun PosterCard(card: MediaCard, onClick: () -> Unit) {
+fun PosterCard(card: MediaCard, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(Modifier.width(120.dp)) {
-        Card(onClick = onClick, modifier = Modifier.size(120.dp, 180.dp), shape = CardDefaults.shape(RoundedCornerShape(10.dp))) {
+        Card(onClick = onClick, modifier = modifier.size(120.dp, 180.dp), shape = CardDefaults.shape(RoundedCornerShape(10.dp))) {
             Box(Modifier.fillMaxSize()) {
                 MediaPicture(card.title, card.posterUrl, Modifier.fillMaxSize())
                 card.progress?.let { p ->

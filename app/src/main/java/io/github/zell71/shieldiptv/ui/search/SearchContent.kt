@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,6 +30,10 @@ import androidx.tv.material3.Text
 import io.github.zell71.shieldiptv.ui.common.CatchupBadge
 import io.github.zell71.shieldiptv.ui.common.ChannelLogo
 import io.github.zell71.shieldiptv.ui.common.FormField
+import io.github.zell71.shieldiptv.ui.common.OpenedCard
+import io.github.zell71.shieldiptv.ui.common.ReturnToCard
+import io.github.zell71.shieldiptv.ui.common.ReturnWithinRow
+import io.github.zell71.shieldiptv.ui.common.returnsFocus
 import io.github.zell71.shieldiptv.ui.media.MediaCard
 import io.github.zell71.shieldiptv.ui.media.PosterCard
 
@@ -51,6 +56,7 @@ fun SearchContent(
     onQuery: (String) -> Unit,
     onChannel: (Int) -> Unit,
     onOpen: (MediaCard) -> Unit,
+    opened: OpenedCard? = null,
 ) {
     Column(Modifier.fillMaxSize()) {
         Text("Search", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -68,19 +74,37 @@ fun SearchContent(
             }
             return@Column
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
-            if (state.channels.isNotEmpty()) item(key = "channels") {
+        val rows = listOfNotNull(
+            CHANNELS.takeIf { state.channels.isNotEmpty() },
+            MOVIES.takeIf { state.movies.isNotEmpty() },
+            SERIES.takeIf { state.series.isNotEmpty() },
+        )
+        val listState = rememberLazyListState()
+        ReturnToCard(opened, rows, listState)
+        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
+            if (state.channels.isNotEmpty()) item(key = CHANNELS) {
                 Section("Channels") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-                        itemsIndexed(state.channels, key = { i, c -> "$i:${c.name}" }) { i, c -> ChannelResult(c) { onChannel(i) } }
+                    val rowState = rememberLazyListState()
+                    ReturnWithinRow(opened, CHANNELS, state.channels.mapIndexed { i, c -> "$i:${c.name}" }, rowState)
+                    LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                        itemsIndexed(state.channels, key = { i, c -> "$i:${c.name}" }) { i, c ->
+                            ChannelResult(c, Modifier.returnsFocus(opened, CHANNELS, "$i:${c.name}")) {
+                                opened?.open(CHANNELS, "$i:${c.name}")
+                                onChannel(i)
+                            }
+                        }
                     }
                 }
             }
-            if (state.movies.isNotEmpty()) item(key = "movies") { PosterSection("Movies", state.movies, onOpen) }
-            if (state.series.isNotEmpty()) item(key = "series") { PosterSection("Series", state.series, onOpen) }
+            if (state.movies.isNotEmpty()) item(key = MOVIES) { PosterSection("Movies", MOVIES, state.movies, opened, onOpen) }
+            if (state.series.isNotEmpty()) item(key = SERIES) { PosterSection("Series", SERIES, state.series, opened, onOpen) }
         }
     }
 }
+
+private const val CHANNELS = "channels"
+private const val MOVIES = "movies"
+private const val SERIES = "series"
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
@@ -92,16 +116,23 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PosterSection(title: String, cards: List<MediaCard>, onOpen: (MediaCard) -> Unit) = Section(title) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
-        items(cards, key = { it.key }) { card -> PosterCard(card) { onOpen(card) } }
+private fun PosterSection(title: String, row: String, cards: List<MediaCard>, opened: OpenedCard?, onOpen: (MediaCard) -> Unit) = Section(title) {
+    val rowState = rememberLazyListState()
+    ReturnWithinRow(opened, row, cards.map { it.key }, rowState)
+    LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+        items(cards, key = { it.key }) { card ->
+            PosterCard(card, Modifier.returnsFocus(opened, row, card.key)) {
+                opened?.open(row, card.key)
+                onOpen(card)
+            }
+        }
     }
 }
 
 @Composable
-private fun ChannelResult(channel: SearchChannel, onClick: () -> Unit) {
+private fun ChannelResult(channel: SearchChannel, modifier: Modifier, onClick: () -> Unit) {
     Column(Modifier.width(180.dp)) {
-        Card(onClick = onClick, modifier = Modifier.size(180.dp, 100.dp), shape = CardDefaults.shape(RoundedCornerShape(10.dp))) {
+        Card(onClick = onClick, modifier = modifier.size(180.dp, 100.dp), shape = CardDefaults.shape(RoundedCornerShape(10.dp))) {
             Box(Modifier.fillMaxSize()) {
                 ChannelLogo(channel.name, channel.logoUrl, Modifier.fillMaxSize())
                 CatchupBadge(channel.replayDays, Modifier.align(Alignment.TopEnd).padding(6.dp))
