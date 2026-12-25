@@ -19,6 +19,27 @@ class XtreamParserTest {
         XtreamParser.parseAccount("""{"user_info":{"auth":0}}""")
     }
 
+    @Test(expected = SourceException::class)
+    fun rejectedLoginAsText() {
+        XtreamParser.parseAccount("""{"user_info":{"auth":"0","status":"Active"}}""")
+    }
+
+    private fun refusal(status: String?, expires: String = "null"): String? {
+        val field = if (status == null) "" else ""","status":"$status""""
+        return XtreamParser.refusal(XtreamParser.parseAccount("""{"user_info":{"auth":1$field,"exp_date":$expires}}"""), java.time.ZoneOffset.UTC)
+    }
+
+    @Test fun onlyClearRefusalsStopARefresh() {
+        listOf("Active", "active", "Trial", "", null, "Something new").forEach { assertNull(it, refusal(it)) }
+        assertEquals("The provider says this account is banned", refusal("Banned"))
+        assertEquals("The provider says this account is disabled", refusal("DISABLED"))
+    }
+
+    @Test fun anExpiredAccountSaysWhen() {
+        assertEquals("The provider says this account expired on 1 Jan 2026", refusal("Expired", "\"1767225600\""))
+        assertEquals("The provider says this account has expired", refusal("Expired"))
+    }
+
     @Test fun categories() {
         val body = """[{"category_id":"1","category_name":"UK| GENERAL ᴴᴰ","parent_id":0},{"category_id":2,"category_name":"US| NEWS"}]"""
         val cats = XtreamParser.parseCategories(body)

@@ -10,18 +10,29 @@ class GuidePolicyTest {
     private val hour = 3_600_000L
     private val now = 1_798_013_400_000L
 
-    @Test fun noGuideYetFetches() = assertTrue(GuidePolicy.shouldFetch(null, null, now, force = false))
+    private fun fetches(channels: Int, covered: Int, checked: Long? = now - 3 * hour, force: Boolean = false) =
+        GuidePolicy.shouldFetch(channels, covered, checked, now, force)
 
-    @Test fun plentyLeftDoesNotFetch() =
-        assertFalse(GuidePolicy.shouldFetch(now + 48 * hour, now - 3 * hour, now, force = false))
+    @Test fun noGuideYetFetches() = assertTrue(fetches(0, 0, checked = null))
 
-    @Test fun underADayLeftFetches() =
-        assertTrue(GuidePolicy.shouldFetch(now + 20 * hour, now - 3 * hour, now, force = false))
+    @Test fun fetchesByHowManyChannelsHaveADayLeft() {
+        assertFalse("every channel", fetches(100, 100))
+        assertFalse("just enough", fetches(100, 80))
+        assertTrue("too few", fetches(100, 79))
+        assertTrue("none", fetches(100, 0))
+    }
 
-    @Test fun openingAgainSoonAfterDoesNotFetch() =
-        assertFalse(GuidePolicy.shouldFetch(now + 20 * hour, now - hour, now, force = false))
+    @Test fun openingAgainSoonAfterDoesNotFetch() {
+        assertFalse(fetches(100, 0, checked = now - hour))
+        assertTrue("a clock that was ahead doesn't hold it up", fetches(100, 0, checked = now + 48 * hour))
+    }
 
-    @Test fun forceAlwaysFetches() = assertTrue(GuidePolicy.shouldFetch(now + 72 * hour, now, now, force = true))
+    @Test fun forceAlwaysFetches() = assertTrue(fetches(100, 100, checked = now, force = true))
+
+    @Test fun pastShowsAreKeptAsLongAsTheyCanBeReplayed() {
+        assertEquals(listOf(2, 2, 3, 7, 7), listOf(0, 1, 3, 7, 30).map { GuidePolicy.keepPastDays(it) })
+        assertEquals(72 * hour, GuidePolicy.keepPast(3))
+    }
 
     @Test fun blocksAndTimeLeft() {
         val start = GuideLayout.windowStart(now)

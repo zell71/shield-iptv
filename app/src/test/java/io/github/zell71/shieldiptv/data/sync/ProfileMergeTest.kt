@@ -75,7 +75,7 @@ class ProfileMergeTest {
             mapOf(Sections.SOURCES to 5L), emptyMap(),
             profile(4, Sections.SOURCES to SectionCodec.sources(listOf(xtream))), now = 10,
         )
-        val merged = SectionCodec.decodeList(SyncedSource.serializer(), r.upload!!.sections[Sections.SOURCES]!!.data)
+        val merged = SectionCodec.decodeList(SyncedSource.serializer(), r.upload!!.sections[Sections.SOURCES]!!.data)!!
         assertEquals(setOf("s1", "s2"), merged.map { it.syncId }.toSet())
         assertEquals(r.upload!!.sections[Sections.SOURCES]!!.data, r.applyLocally[Sections.SOURCES])
     }
@@ -110,6 +110,69 @@ class ProfileMergeTest {
         val r = ProfileMerge.merge(mapOf(Sections.FAVOURITES to favs("bbc one", "itv")), mapOf(Sections.FAVOURITES to 9L),
             base(Sections.FAVOURITES to f), remote, now = 10)
         assertNotNull(r.upload!!.sections["recordings"])
+    }
+
+    // ---- A new or wiped TV must never empty the others ----
+
+    @Test fun aWipedTvWithNoBaseTakesTheSavedPlaylists() {
+        val r = ProfileMerge.merge(mapOf(Sections.SOURCES to SectionCodec.sources(emptyList())), mapOf(Sections.SOURCES to 99L), emptyMap(),
+            profile(5, Sections.SOURCES to SectionCodec.sources(listOf(sydney, xtream))), now = 100)
+        assertEquals(2, SectionCodec.decodeList(SyncedSource.serializer(), r.applyLocally[Sections.SOURCES])!!.size)
+        assertNull("uploads nothing empty", r.upload)
+    }
+
+    @Test fun removingTheLastPlaylistOnPurposeStillSyncs() {
+        val both = SectionCodec.sources(listOf(sydney))
+        val r = ProfileMerge.merge(mapOf(Sections.SOURCES to SectionCodec.sources(emptyList())), mapOf(Sections.SOURCES to 99L),
+            base(Sections.SOURCES to both), profile(5, Sections.SOURCES to both), now = 100)
+        assertEquals(SectionCodec.sources(emptyList()), r.upload!!.sections[Sections.SOURCES]!!.data)
+    }
+
+    @Test fun onAFirstSyncTheSavedMenuAndKeyWinHoweverNewThisTvIs() {
+        val stamps = mapOf(Sections.UI to 1_000L, Sections.KEYS to 1_000L)
+        val remote = profile(5, Sections.UI to ui(listOf("AU")), Sections.KEYS to SectionCodec.keys(SyncedKeys("saved-key")))
+        val r = ProfileMerge.merge(mapOf(Sections.UI to ui(listOf("US")), Sections.KEYS to SectionCodec.keys(SyncedKeys())), stamps, emptyMap(), remote, now = 2_000)
+        assertEquals(remote.sections.mapValues { it.value.data }, r.applyLocally)
+        assertNull(r.upload)
+    }
+
+    @Test fun onAFirstSyncAKeyThatWasNeverSavedElsewhereIsKept() {
+        val mine = SectionCodec.keys(SyncedKeys("my-key"))
+        val r = ProfileMerge.merge(mapOf(Sections.KEYS to mine), mapOf(Sections.KEYS to 9L), emptyMap(),
+            profile(5, Sections.KEYS to SectionCodec.keys(SyncedKeys())), now = 10)
+        assertTrue(r.applyLocally.isEmpty())
+        assertEquals(mine, r.upload!!.sections[Sections.KEYS]!!.data)
+    }
+
+    // ---- Unreadable is not empty ----
+
+    @Test fun aListThatCannotBeReadIsNotAnEmptyOne() {
+        val serializer = SyncedFavourite.serializer()
+        assertEquals(1, SectionCodec.decodeList(serializer, favs("bbc one"))!!.size)
+        assertEquals(emptyList<SyncedFavourite>(), SectionCodec.decodeList(serializer, SectionCodec.favourites(emptyList())))
+        assertNull(SectionCodec.decodeList(serializer, ui(listOf("UK"))))
+        assertNull(SectionCodec.decodeList(serializer, kotlinx.serialization.json.JsonPrimitive("nonsense")))
+    }
+
+    @Test fun mergingWithAnUnreadableListStopsTheSync() {
+        val result = runCatching {
+            ProfileMerge.merge(mapOf(Sections.SOURCES to SectionCodec.sources(listOf(sydney))), emptyMap(), emptyMap(),
+                profile(5, Sections.SOURCES to SectionCodec.ui(SyncedUi())), now = 10)
+        }
+        assertTrue(result.exceptionOrNull() is BadProfileException)
+    }
+
+    // ---- Clocks ----
+
+    @Test fun aCopyFromATvWithAClockAheadDoesNotStayNewest() {
+        val day = 24 * 60 * 60 * 1000L
+        val copies = mutableListOf<StoredProfile>()
+        fun save(clock: Long) = ProfileNames.nextTime(clock, copies).also { copies += StoredProfile("id$it", ProfileNames.forTime(it), it) }
+        val wrong = save(1_000 + day)
+        val right = save(1_000)
+        assertTrue(right > wrong)
+        assertEquals(right, copies.maxBy { it.savedAt }.savedAt)
+        assertEquals(listOf(wrong), ProfileNames.toDelete(copies, 1).map { it.savedAt })
     }
 
     @Test fun hashIgnoresOrderOfSets() {

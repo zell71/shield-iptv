@@ -12,7 +12,6 @@ import okhttp3.Request
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import org.xmlpull.mxp1.MXParser
 
 /**
  * Checks the parsers against a real, free, no-login playlist and guide (Sydney free-to-air).
@@ -41,7 +40,7 @@ class LiveSourceCheck {
         val now = System.currentTimeMillis()
         val guide = http.newCall(Request.Builder().url(guideUrl).build()).execute().use { response ->
             GZIPInputStream(response.body!!.byteStream()).use { stream ->
-                XmltvParser.parse(MXParser(), stream, now - TimeUnit.HOURS.toMillis(6), now + TimeUnit.DAYS.toMillis(3))
+                readGuide(stream.readBytes().decodeToString(), now - TimeUnit.HOURS.toMillis(6), now + TimeUnit.DAYS.toMillis(3))
             }
         }
         println("LIVECHECK guide channels=${guide.channels.size} programmesInWindow=${guide.programmes.size}")
@@ -70,7 +69,7 @@ class LiveSourceCheck {
         assertTrue("guide has programmes", guide.programmes.isNotEmpty())
     }
 
-    private fun writeFixtures(playlistText: String, keepIds: Set<String>, guide: Guide) {
+    private fun writeFixtures(playlistText: String, keepIds: Set<String>, guide: ReadGuide) {
         val dir = File("build/livecheck").apply { mkdirs() }
         val lines = playlistText.lines()
         val out = StringBuilder()

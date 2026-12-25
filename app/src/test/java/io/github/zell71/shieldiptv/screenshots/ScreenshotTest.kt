@@ -49,6 +49,13 @@ import io.github.zell71.shieldiptv.ui.shell.ReminderCard
 import io.github.zell71.shieldiptv.data.db.ReminderEntity
 import io.github.zell71.shieldiptv.ui.sources.HomeRowsContent
 import io.github.zell71.shieldiptv.ui.sources.XtreamForm
+import io.github.zell71.shieldiptv.ui.sources.M3uForm
+import io.github.zell71.shieldiptv.ui.sources.SourceRow
+import io.github.zell71.shieldiptv.ui.sources.SourceRowActions
+import io.github.zell71.shieldiptv.ui.media.MediaRow
+import io.github.zell71.shieldiptv.data.EditableSource
+import io.github.zell71.shieldiptv.data.db.SourceEntity
+import io.github.zell71.shieldiptv.data.remote.DuplicateSourceException
 import org.junit.Test
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -106,9 +113,10 @@ class ScreenshotTest {
             windowEnd = windowEnd,
             now = SampleData.NOW,
             nowPlaying = if (playing) NowPlayingModel("7mate", "Bridge Of Lies", 22, "Outback Truckers") else null,
-            focused = focusedShow(rows, 1, null, SampleData.NOW),
         )
     }
+
+    private fun LiveTvState.pointingAt(row: Int) = { focusedShow(rows, row, null, SampleData.NOW) }
 
     @Test fun home() = shot("1-home") {
         val c = SampleData.channels
@@ -127,11 +135,23 @@ class ScreenshotTest {
         }
     }
 
-    @Test fun guideWithPreview() = shot("2-guide") {
+    @Test fun guideWithPreview() = guideWith("2-guide")
+
+    /** On a TV set to 24-hour time, every time follows it. */
+    @Test fun guideOnA24HourTv() {
+        android.provider.Settings.System.putString(
+            org.robolectric.RuntimeEnvironment.getApplication().contentResolver, android.provider.Settings.System.TIME_12_24, "24",
+        )
+        guideWith("33-guide-24-hour")
+    }
+
+    private fun guideWith(name: String) = shot(name) {
+        val guide = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true)
         AppFrame(Destination.LiveTv, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             LiveTvContent(
-                state = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true),
+                state = guide,
                 actions = LiveTvActions(),
+                focused = guide.pointingAt(1),
                 preview = { FakeVideo("7mate") },
             )
         }
@@ -242,6 +262,7 @@ class ScreenshotTest {
             LiveTvContent(
                 state = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true).copy(previewFocusedTab = 2),
                 actions = LiveTvActions(),
+                focused = guideState(FAVOURITES_KEY, "UK", pickerOpen = false, favourites = true, playing = true).pointingAt(1),
                 preview = { FakeVideo("7mate") },
             )
         }
@@ -260,7 +281,7 @@ class ScreenshotTest {
                     UpdateActions(),
                 )
                 Spacer(Modifier.height(12.dp))
-                UpdateCard(UpdateUiState(phase = UpdatePhase.UpToDate, currentVersion = "0.9.41", checkedAt = SampleData.NOW), UpdateActions())
+                UpdateCard(UpdateUiState(phase = UpdatePhase.UpToDate, currentVersion = "0.9.41", checkedAt = SampleData.NOW, includeTests = true), UpdateActions())
             }
         }
     }
@@ -282,12 +303,12 @@ class ScreenshotTest {
         }
     }
 
-    @Test fun menuOpenWithHandle() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Recordings))
+    @Test fun menuOpenWithHandle() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Movies))
 
-    @Test fun menuOptions() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Recordings, optionsFor = Destination.Recordings))
+    @Test fun menuOptions() = homeBehindMenu(NavLayout.Default, NavUi(expanded = true, handleFor = Destination.Movies, optionsFor = Destination.Movies))
 
     @Test fun menuReorder() = homeBehindMenu(
-        NavLayout.Default.unpin(Destination.Recordings.name, LockedDestinations).unpin(Destination.Search.name, LockedDestinations),
+        NavLayout.Default.unpin(Destination.Series.name, LockedDestinations).unpin(Destination.Search.name, LockedDestinations),
         NavUi(expanded = true, reordering = Destination.LiveTv),
     )
 
@@ -360,10 +381,10 @@ class ScreenshotTest {
                     tabs = guideTabs(SampleData.groups, "UK", favouritesOnly = false, groups = listOf(7L to "Sport", 8L to "Kids")),
                     selectedKey = FAVOURITES_KEY, rows = rows, windowStart = pastStart, windowEnd = windowStart,
                     now = SampleData.NOW, nowPlaying = null,
-                    focused = focusedShow(rows, 1, focusedProgramme, SampleData.NOW),
                     dayLabel = guideDayLabel(pastStart, SampleData.NOW), movedFromNow = true,
                 ),
                 actions = LiveTvActions(),
+                focused = { focusedShow(rows, 1, focusedProgramme, SampleData.NOW) },
                 preview = {},
             )
         }
@@ -384,13 +405,13 @@ class ScreenshotTest {
                     tabs = guideTabs(SampleData.groups, "UK", favouritesOnly = false, groups = listOf(7L to "Sport", 8L to "Kids")),
                     selectedKey = FAVOURITES_KEY, rows = rows, windowStart = windowStart, windowEnd = windowEnd,
                     now = SampleData.NOW, nowPlaying = null,
-                    focused = focusedShow(rows, 3, rows[3].programmes.firstOrNull { it.start > SampleData.NOW }, SampleData.NOW),
                     menu = ChannelMenuState(
                         channelName = c[2].name, favourite = true,
                         groups = listOf(Triple(7L, "Sport", false), Triple(8L, "Kids", true)),
                     ),
                 ),
                 actions = LiveTvActions(),
+                focused = { focusedShow(rows, 3, rows[3].programmes.firstOrNull { it.start > SampleData.NOW }, SampleData.NOW) },
                 preview = {},
             )
         }
@@ -478,6 +499,76 @@ class ScreenshotTest {
         AppFrame(Destination.AddPlaylist, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
             XtreamForm(error = null, onCancel = {}, onSave = { _, _, _, _ -> },
                 initialName = "My provider", initialServer = "http://example.invalid:8080", initialUsername = "sample")
+        }
+    }
+
+    /** Two categories that tidy to the same name, and a category named like a TMDB row. */
+    @Test fun rowsThatShareAName() = shot("34-rows-that-share-a-name") {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            MediaBrowseContent(
+                SampleMedia.movieBrowse.copy(
+                    rows = listOf(
+                        MediaRow("Action · HD", SampleMedia.movies("a", 0).map { it.card() }, "11"),
+                        MediaRow("Action · HD", SampleMedia.movies("b", 4).map { it.card() }, "12"),
+                        MediaRow("Popular", SampleMedia.movies("c", 2).map { it.card() }),
+                        MediaRow("Popular", SampleMedia.movies("d", 6).map { it.card() }, "13"),
+                    ),
+                ),
+                onCountry = {}, onOpen = {},
+            )
+        }
+    }
+
+    private val provider = SourceEntity(1, "My IPTV", SourceEntity.TYPE_XTREAM, lastRefreshedAt = SampleData.NOW - 25 * 60_000L,
+        channelCount = 4210, movieCount = 12040, seriesCount = 3105)
+    private val sydney = SourceEntity(2, "Sydney free-to-air", SourceEntity.TYPE_M3U, lastRefreshedAt = SampleData.NOW - 25 * 60_000L, channelCount = 41)
+
+    @Test fun playlistOpen() = shot("35-playlist-options") {
+        AppFrame(Destination.Settings, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            Column {
+                SourceRow(provider, open = true, syncOn = true, SourceRowActions(), now = SampleData.NOW)
+                SourceRow(sydney, open = false, syncOn = true, SourceRowActions(), now = SampleData.NOW)
+            }
+        }
+    }
+
+    @Test fun removingAPlaylist() = shot("36-remove-playlist") {
+        AppFrame(Destination.Settings, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            Column {
+                SourceRow(provider, open = true, syncOn = true, SourceRowActions(), now = SampleData.NOW, startConfirming = true)
+                SourceRow(sydney, open = false, syncOn = true, SourceRowActions(), now = SampleData.NOW)
+            }
+        }
+    }
+
+    @Test fun editingAPlaylist() = shot("37-edit-playlist") {
+        AppFrame(Destination.Settings, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            XtreamForm(error = null, onCancel = {}, onSave = { _, _, _, _ -> }, syncOn = true,
+                editing = EditableSource(1, SourceEntity.TYPE_XTREAM, "My IPTV", "https://example.invalid", "sample", null, null))
+        }
+    }
+
+    @Test fun theSamePlaylistTwice() = shot("38-already-added") {
+        AppFrame(Destination.AddPlaylist, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            M3uForm(error = DuplicateSourceException("Sydney free-to-air").message, onCancel = {}, onSave = { _, _, _ -> })
+        }
+    }
+
+    /** Pictures that can't be loaded leave the name on its tile. */
+    @Test fun missingPictures() = shot("39-missing-pictures") {
+        AppFrame(Destination.Movies, clockOverride = SampleData.NOW, playlists = SampleMedia.playlists, activePlaylist = 1) {
+            MediaGridContent("New Release", SampleMedia.movies("a", 0).map { it.card().copy(posterUrl = "file:///nowhere/${it.streamId}.jpg") }) {}
+        }
+    }
+
+    @Test fun playerPaused() = shot("40-player-paused") {
+        Box(Modifier.fillMaxSize()) {
+            FakeVideo("Live video")
+            PlayerOverlay(
+                state = PlayerOverlayState("Seven", "Sydney", null, 1, 1, 1, 12, "Seven News", 20, "Home and Away", null,
+                    nowProgress = 0.67f, nowTimes = "6:00 PM – 7:00 PM", paused = true),
+                infoVisible = true, panel = PlayerPanel.None, versions = emptyList(), currentStreamId = null, onPick = {},
+            )
         }
     }
 }

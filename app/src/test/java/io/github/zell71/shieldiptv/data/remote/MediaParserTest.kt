@@ -23,6 +23,13 @@ class MediaParserTest {
         assertNull(second.tmdbId)
     }
 
+    @Test fun moviesCanBeMappedAsTheyreRead() {
+        val seen = mutableListOf<String>()
+        val names = MediaParser.parseMovies(XtreamParser.objects(fixture("vod_streams.json").byteInputStream())) { seen += it.streamId; it.name }
+        assertEquals(2, names.size)
+        assertEquals("101", seen.first())
+    }
+
     @Test fun series() {
         val s = MediaParser.parseSeries(fixture("series.json")).single()
         assertEquals("7", s.seriesId)

@@ -1,7 +1,8 @@
 package io.github.zell71.shieldiptv.data.sync
 
 import io.github.zell71.shieldiptv.data.secure.FieldCipher
-import io.github.zell71.shieldiptv.ui.sources.isPlainHttp
+import io.github.zell71.shieldiptv.data.secure.KeyUnreadableException
+import io.github.zell71.shieldiptv.data.secure.loadOrMakeFieldKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -38,8 +39,24 @@ class FieldCipherTest {
         assertNull(cipher.open(sealed.dropLast(3) + "AAA"))
     }
 
-    @Test fun plainHttpIsSpotted() {
-        assertTrue(isPlainHttp(" HTTP://example.invalid:8080"))
-        assertFalse(isPlainHttp("https://example.invalid"))
+    @Test fun aKeyThatFailsOnceIsReadAgain() {
+        val saved = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 9 })
+        var reads = 0
+        val key = loadOrMakeFieldKey(isStored = { true }, read = { if (++reads == 1) null else saved }, save = { error("must not replace it") })
+        assertEquals(9, key[0].toInt())
+    }
+
+    @Test fun aKeyThatCannotBeReadIsNeverReplaced() {
+        var replaced = false
+        val failed = runCatching { loadOrMakeFieldKey(isStored = { true }, read = { null }, save = { replaced = true }) }
+        assertTrue(failed.exceptionOrNull() is KeyUnreadableException)
+        assertFalse(replaced)
+    }
+
+    @Test fun theFirstKeyIsMadeAndSaved() {
+        var saved: String? = null
+        val key = loadOrMakeFieldKey(isStored = { false }, read = { null }, save = { saved = it })
+        assertEquals(32, key.size)
+        assertEquals(saved, java.util.Base64.getEncoder().encodeToString(key))
     }
 }
