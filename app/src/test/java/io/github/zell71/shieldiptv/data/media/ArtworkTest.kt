@@ -18,7 +18,7 @@ class ArtworkTest : RepositoryTestBase() {
         answer("movie", found)
         media.setTmdbKey("made-up-key")
         listOf(
-            { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) },
+            { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) },
             { MockResponse().setResponseCode(429) },
             { MockResponse().setResponseCode(503) },
         ).forEach { trouble ->
@@ -48,7 +48,7 @@ class ArtworkTest : RepositoryTestBase() {
         assertEquals(KeyCheck.Works, media.checkTmdbKey("made-up-key"))
         answer("configuration") { MockResponse().setResponseCode(401) }
         assertEquals(KeyCheck.Refused, media.checkTmdbKey("made-up-key"))
-        answer("configuration") { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+        answer("configuration") { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
         assertEquals(KeyCheck.Unreachable, media.checkTmdbKey("made-up-key"))
     }
 }

@@ -171,7 +171,10 @@ class FocusTest {
 
     @Test fun theCountryPickerStartsOnYourCountryAndReturnsToItsTab() {
         show { GuideWithMenus(channels[0].key) }
-        compose.onNodeWithText("UK ▾").requestFocus()
+        // Focus always enters the tabs on the one that's showing, and the country is above it.
+        compose.onNodeWithText("Favourites").requestFocus()
+        press(Key.DirectionUp)
+        assertEquals("UK ▾", focused())
         press(Key.DirectionCenter)
         assertTrue(focused(), focused().startsWith("UK"))
         assertTrue(focused(), focused().contains("categories"))
@@ -269,16 +272,19 @@ class FocusTest {
 
     @Test fun backFromATitleReturnsToItsCard() {
         show { Box(Modifier.fillMaxSize()) { Browse() } }
-        compose.onNodeWithText("FR").requestFocus()
-        press(Key.DirectionCenter, Key.DirectionDown, Key.DirectionDown)
-        // Along the second row, to its tenth card.
-        repeat(9) { press(Key.DirectionRight) }
+        compose.onNodeWithText("EN").requestFocus()
+        press(Key.DirectionRight, Key.DirectionRight, Key.DirectionCenter)
+        press(Key.DirectionDown, Key.DirectionDown)
+        // Along the second row, to a card that's off the screen when the row starts from its beginning.
+        repeat(7) { press(Key.DirectionRight) }
+        val card = focused()
+        assertTrue("far along the second row, not on $card", drama.cards.drop(7).any { card.contains(it.title) })
         press(Key.DirectionCenter)
         assertTrue("Play has focus on the title's page", focused().contains("Play"))
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         compose.onNodeWithText("Drama").assertExists()
-        assertTrue("on the card, not on ${focused()}", focused().contains(drama.cards[9].title))
+        assertEquals(card, focused())
     }
 
     @Test fun aTitlesPageStartsOnResume() {

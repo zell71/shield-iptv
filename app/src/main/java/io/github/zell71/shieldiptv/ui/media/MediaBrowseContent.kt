@@ -127,7 +127,7 @@ private const val GRID_ROW = "grid"
 fun MediaGridContent(title: String, cards: List<MediaCard>?, opened: OpenedCard = remember { OpenedCard() }, onOpen: (MediaCard) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(4.dp))
         when {
             cards == null -> Text("Loading...", style = MaterialTheme.typography.titleMedium)
             cards.isEmpty() -> Text("Nothing in this category yet.", style = MaterialTheme.typography.titleMedium)
@@ -140,7 +140,8 @@ fun MediaGridContent(title: String, cards: List<MediaCard>?, opened: OpenedCard 
                     state = gridState,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    // Room for the first row to grow when it has focus.
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
                 ) {
                     itemsIndexed(cards, key = { _, card -> card.key }) { i, card ->
                         val start = if (i == 0) Modifier.focusRequester(first) else Modifier

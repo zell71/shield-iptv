@@ -51,9 +51,7 @@ class OpenedCard(row: String? = null, card: String? = null) {
 @Composable
 fun rememberOpenedCard(cameBack: Boolean): OpenedCard {
     val opened = rememberSaveable(saver = OpenedCard.Saver) { OpenedCard() }
-    val returning = remember { cameBack }
-    if (!returning) remember { opened.clear() }
-    return opened
+    return remember { opened.also { if (!cameBack) it.clear() } }
 }
 
 /** Marks the card that focus goes back to. */

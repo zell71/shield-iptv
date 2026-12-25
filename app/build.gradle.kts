@@ -87,6 +87,8 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                // Says in the build's log what a failed test expected and what it got.
+                it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
                 it.systemProperty("roborazzi.test.record", "true")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 // On GitHub the workflow downloads Robolectric's Android jar once and caches it,

@@ -158,7 +158,8 @@ fun SideTabs(
     @Suppress("DEPRECATION")
     Column(
         modifier
-            .focusProperties { enter = { requesters.getOrNull(selectedIndex) ?: FocusRequester.Default } }
+            // Without moveFocusTo here, a move to another tab would be sent to the one that's showing.
+            .focusProperties { enter = { requesters.getOrNull(moveFocusTo ?: selectedIndex) ?: FocusRequester.Default } }
             .focusGroup()
             .background(Color(0x8C000000), RoundedCornerShape(14.dp))
             .padding(6.dp)
