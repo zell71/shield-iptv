@@ -420,7 +420,8 @@ private fun OptionsDialog(
     Box(Modifier.fillMaxSize().background(Color(0xF0101114)), contentAlignment = Alignment.Center) {
         FocusPanel(
             onBack = onDismiss,
-            modifier = Modifier.width(460.dp).verticalScroll(rememberScrollState()),
+            // The padding leaves room for the last button to grow when it has focus.
+            modifier = Modifier.width(460.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { start ->
