@@ -122,7 +122,11 @@ class ReminderNotifier(
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify("$source|$key|$start".hashCode(), notification) }
+        try {
+            NotificationManagerCompat.from(context).notify("$source|$key|$start".hashCode(), notification)
+        } catch (e: SecurityException) {
+            // Notifications were switched off since the check above. The banner in the app still works.
+        }
     }
 
     companion object {

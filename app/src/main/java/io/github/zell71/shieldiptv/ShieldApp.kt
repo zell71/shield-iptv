@@ -2,6 +2,9 @@ package io.github.zell71.shieldiptv
 
 import android.app.ActivityManager
 import android.app.Application
+import androidx.annotation.OptIn
+import androidx.media3.common.util.Log
+import androidx.media3.common.util.UnstableApi
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -13,10 +16,11 @@ class ShieldApp : Application(), ImageLoaderFactory {
     lateinit var container: AppContainer
         private set
 
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         // The player's own logging can include stream details, so it's off outside debug builds.
-        if (!BuildConfig.DEBUG) androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF)
+        if (!BuildConfig.DEBUG) Log.setLogLevel(Log.LOG_LEVEL_OFF)
         container = AppContainer(this)
         GuideRefreshWorker.schedule(this)
         LibraryRefreshWorker.schedule(this)

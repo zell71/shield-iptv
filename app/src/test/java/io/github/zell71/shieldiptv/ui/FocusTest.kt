@@ -79,7 +79,7 @@ class FocusTest {
         compose.waitForIdle()
     }
 
-    private fun press(vararg keys: Key) = keys.forEach { key ->
+    private fun press(first: Key, second: Key? = null, third: Key? = null) = listOfNotNull(first, second, third).forEach { key ->
         compose.onNode(isFocused()).performKeyInput { pressKey(key) }
         compose.waitForIdle()
     }

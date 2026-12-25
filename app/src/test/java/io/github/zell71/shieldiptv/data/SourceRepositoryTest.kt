@@ -32,7 +32,7 @@ class SourceRepositoryTest : RepositoryTestBase() {
 
     @Test fun aRefreshSavesCategoriesAndChannels() {
         val id = addPlaylist(Ch("UK: SAMPLE ONE HD"), Ch("UK: SAMPLE ONE HEVC"), Ch("UK: SAMPLE NEWS", "UK| NEWS"))
-        assertEquals(listOf("UK| GENERAL", "UK| NEWS"), runBlocking { db.channels().observeCategories(id).first() }.map { it.name })
+        assertEquals(listOf("UK| GENERAL", "UK| NEWS"), runBlocking { db.channels().observeCategories(id).first() }.map { it.rawName })
         assertEquals(3, channels(id).size)
         assertEquals(listOf("SAMPLE ONE", "SAMPLE NEWS"), merged(id).map { it.name })
         assertEquals(3, source(id).channelCount)

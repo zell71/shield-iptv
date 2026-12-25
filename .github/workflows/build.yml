@@ -85,6 +85,10 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ github.event_name == 'release' && secrets.RELEASE_KEY_ALIAS || '' }}
           RELEASE_KEY_PASSWORD: ${{ github.event_name == 'release' && secrets.RELEASE_KEY_PASSWORD || '' }}
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --continue --stacktrace
+      - name: What lint found
+        if: failure()
+        run: |
+          grep -A2 -E ': (Error|Fatal):' app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true
       # The database's layout is written out as the app builds. Without a saved copy of each version,
       # a later update can't be checked against it, and a wrong one would wipe people's playlists.
       - name: The database layout is committed
