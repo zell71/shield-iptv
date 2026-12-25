@@ -1,5 +1,7 @@
 package io.github.zell71.shieldiptv.domain
 
+import androidx.compose.runtime.Immutable
+
 /** One provider category, already parsed. */
 data class CategoryInfo(
     val id: String,
@@ -68,6 +70,21 @@ object CategoryGrouping {
     }
 }
 
+/**
+ * How a channel is told apart from others: its country and its tidied name, such as "UK|bbc one". Every
+ * quality of a channel shares one key, and two countries' channels with the same name don't.
+ * Favourites, groups, reminders and watch history are all kept by this key.
+ */
+object ChannelKeys {
+    fun of(countryCode: String, baseName: String) = "$countryCode|${baseName.lowercase()}"
+
+    fun countryOf(key: String): String = key.substringBefore('|')
+
+    /** A channel's own country, or its category's when its name doesn't start with one. */
+    fun country(ofChannel: String, ofCategory: String?): String =
+        if (ofChannel != NameParser.OTHER) ofChannel else ofCategory ?: NameParser.OTHER
+}
+
 /** One channel row from the provider, already parsed. */
 data class ChannelInfo(
     val streamId: String,
@@ -82,7 +99,10 @@ data class ChannelInfo(
     val archiveDays: Int = 0,
     val catchupMode: String? = null,
     val catchupSource: String? = null,
-)
+    val countryCode: String = NameParser.parse(name).countryCode,
+) {
+    val key: String get() = ChannelKeys.of(countryCode, baseName)
+}
 
 /** One quality version of a channel. */
 data class ChannelVariant(
@@ -103,6 +123,7 @@ data class ChannelVersion(
 )
 
 /** Channels that differ only by quality, shown as one with a quality picker. */
+@Immutable
 data class MergedChannel(
     val key: String,
     val name: String,
@@ -122,13 +143,13 @@ object ChannelMerging {
     fun merge(channels: List<ChannelInfo>): List<MergedChannel> =
         channels
             .sortedBy { it.sortOrder }
-            .groupBy { it.baseName.lowercase() }
+            .groupBy { it.key }
             .map { (key, items) ->
                 val first = items.first()
                 MergedChannel(
                     key = key,
                     name = first.baseName,
-                    countryCode = NameParser.parse(first.name).countryCode,
+                    countryCode = first.countryCode,
                     logoUrl = items.firstNotNullOfOrNull { it.logoUrl },
                     epgChannelId = items.firstNotNullOfOrNull { it.epgChannelId },
                     guideId = items.firstNotNullOfOrNull { it.guideId },
@@ -145,6 +166,11 @@ object ChannelMerging {
                     },
                 )
             }
+
+    /** Every version once, keeping the one that's playing even when the full list leaves it out. */
+    fun combineVersions(quick: List<ChannelVersion>, all: List<ChannelVersion>, playing: String?): List<ChannelVersion> =
+        if (all.any { it.variant.streamId == playing }) all.distinctBy { it.variant.streamId }
+        else (quick.filter { it.variant.streamId == playing } + all).distinctBy { it.variant.streamId }
 
     /** Picks the variant that best matches the preferred quality order. */
     fun pickVariant(channel: MergedChannel, preferred: List<String>): Int {

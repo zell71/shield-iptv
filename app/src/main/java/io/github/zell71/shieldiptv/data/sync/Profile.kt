@@ -1,5 +1,6 @@
 package io.github.zell71.shieldiptv.data.sync
 
+import io.github.zell71.shieldiptv.data.remote.sourceIdentity
 import io.github.zell71.shieldiptv.data.secure.SourceSecrets
 import java.security.MessageDigest
 import kotlinx.serialization.KSerializer
@@ -11,7 +12,7 @@ import kotlinx.serialization.json.JsonElement
 /**
  * Everything that follows you between TVs. Each part carries the time it last changed, so when two TVs
  * change the same part, the newer change wins. Watch history is combined instead, so nothing watched is lost.
- * Channel references use the tidied channel name and the playlist's sync id, which are the same on every TV.
+ * Channel references use the channel's key and the playlist's sync id, which are the same on every TV.
  */
 @Serializable
 data class Profile(
@@ -20,7 +21,8 @@ data class Profile(
     val sections: Map<String, Section>,
 ) {
     companion object {
-        const val FORMAT = 1
+        /** 2: channels are kept by country and name. Goes up when an older app couldn't read the profile. */
+        const val FORMAT = 2
     }
 }
 
@@ -139,11 +141,18 @@ object SectionCodec {
     )
     fun keys(value: SyncedKeys) = json.encodeToJsonElement(SyncedKeys.serializer(), value)
 
-    fun <T> decodeList(serializer: KSerializer<T>, element: JsonElement?): List<T> =
-        element?.let { runCatching { json.decodeFromJsonElement(ListSerializer(serializer), it) }.getOrNull() } ?: emptyList()
+    /** Null when the part can't be read. That must never pass for an empty list, which would delete everything. */
+    fun <T> decodeList(serializer: KSerializer<T>, element: JsonElement?): List<T>? =
+        element?.let { runCatching { json.decodeFromJsonElement(ListSerializer(serializer), it) }.getOrNull() }
 
     fun <T> decode(serializer: KSerializer<T>, element: JsonElement?): T? =
         element?.let { runCatching { json.decodeFromJsonElement(serializer, it) }.getOrNull() }
+
+    fun <T> requireList(serializer: KSerializer<T>, element: JsonElement): List<T> = decodeList(serializer, element) ?: throw unreadable()
+
+    fun <T> require(serializer: KSerializer<T>, element: JsonElement): T = decode(serializer, element) ?: throw unreadable()
+
+    private fun unreadable() = BadProfileException("The saved settings couldn't be read, so nothing on this TV was changed")
 
     private fun <T> encode(serializer: KSerializer<List<T>>, items: List<T>) = json.encodeToJsonElement(serializer, items)
 
@@ -168,7 +177,8 @@ data class MergeResult(
  *
  * - only one side changed: that side's version is kept
  * - both changed: the newer change wins
- * - first sync with settings on both sides: lists are combined, so nothing set up on either TV is lost
+ * - first sync with settings on both sides: lists are combined, so nothing set up on either TV is lost,
+ *   and everything else (the menu, Home rows, keys) comes from the saved profile
  * - watch history is always combined
  */
 object ProfileMerge {
@@ -201,9 +211,10 @@ object ProfileMerge {
                         !remoteChanged -> Section(localStamps[name] ?: now, l)
                         b == null && isEmpty(l) -> r
                         b == null && isEmpty(r.data) -> Section(localStamps[name] ?: now, l)
-                        b == null -> union(name, l, r.data)?.let { Section(now, it) }
-                            ?: newer(name, l, localStamps[name], r)
-                        else -> newer(name, l, localStamps[name], r)
+                        // This TV's own defaults always look newer than what you set up elsewhere, so time isn't asked here.
+                        b == null && name == Sections.KEYS && !hasKeys(r.data) -> Section(localStamps[name] ?: now, l)
+                        b == null -> union(name, l, r.data)?.let { Section(now, it) } ?: r
+                        else -> newer(l, localStamps[name], r)
                     }
                 }
             }
@@ -220,7 +231,9 @@ object ProfileMerge {
         return MergeResult(apply, upload, newBase)
     }
 
-    private fun newer(name: String, local: JsonElement, localStamp: Long?, remote: Section): Section =
+    private fun hasKeys(element: JsonElement) = !SectionCodec.require(SyncedKeys.serializer(), element).tmdb.isNullOrBlank()
+
+    private fun newer(local: JsonElement, localStamp: Long?, remote: Section): Section =
         if ((localStamp ?: 0L) > remote.modifiedAt) Section(localStamp!!, local) else remote
 
     private fun isEmpty(element: JsonElement): Boolean = when (element) {
@@ -229,39 +242,36 @@ object ProfileMerge {
         else -> false
     }
 
-    /** Combines two lists on a first sync. Null for parts that aren't lists (those go to the newer one). */
+    /** Combines two lists on a first sync. Null for parts that aren't lists. Throws when either can't be read. */
     internal fun union(name: String, a: JsonElement, b: JsonElement): JsonElement? = when (name) {
         Sections.SOURCES -> {
-            val all = SectionCodec.decodeList(SyncedSource.serializer(), b) + SectionCodec.decodeList(SyncedSource.serializer(), a)
-            SectionCodec.sources(all.distinctBy { it.syncId }.distinctBy { sameLogin(it) })
+            val all = SectionCodec.requireList(SyncedSource.serializer(), b) + SectionCodec.requireList(SyncedSource.serializer(), a)
+            // The same playlist added on two TVs before they synced counts once.
+            SectionCodec.sources(all.distinctBy { it.syncId }.distinctBy { sourceIdentity(it.type, it.secrets) })
         }
         Sections.FAVOURITES -> SectionCodec.favourites(
-            (SectionCodec.decodeList(SyncedFavourite.serializer(), b) + SectionCodec.decodeList(SyncedFavourite.serializer(), a))
+            (SectionCodec.requireList(SyncedFavourite.serializer(), b) + SectionCodec.requireList(SyncedFavourite.serializer(), a))
                 .distinctBy { it.source to it.channelKey },
         )
         Sections.HIDDEN -> SectionCodec.hidden(
-            (SectionCodec.decodeList(SyncedHidden.serializer(), b) + SectionCodec.decodeList(SyncedHidden.serializer(), a))
+            (SectionCodec.requireList(SyncedHidden.serializer(), b) + SectionCodec.requireList(SyncedHidden.serializer(), a))
                 .distinctBy { it.source to it.mergedKey },
         )
         Sections.GROUPS -> SectionCodec.groups(
-            (SectionCodec.decodeList(SyncedGroup.serializer(), b) + SectionCodec.decodeList(SyncedGroup.serializer(), a))
+            (SectionCodec.requireList(SyncedGroup.serializer(), b) + SectionCodec.requireList(SyncedGroup.serializer(), a))
                 .groupBy { it.source to it.name.lowercase() }
                 .map { (_, same) -> same.first().copy(members = same.flatMap { it.members }.distinctBy { it.channelKey }) },
         )
         Sections.REMINDERS -> SectionCodec.reminders(
-            (SectionCodec.decodeList(SyncedReminder.serializer(), b) + SectionCodec.decodeList(SyncedReminder.serializer(), a))
+            (SectionCodec.requireList(SyncedReminder.serializer(), b) + SectionCodec.requireList(SyncedReminder.serializer(), a))
                 .distinctBy { Triple(it.source, it.channelKey, it.start) },
         )
         else -> null
     }
 
-    /** The same playlist added on two TVs before they synced counts once. */
-    private fun sameLogin(s: SyncedSource): String =
-        s.type + "|" + (s.secrets.playlistUrl ?: "") + "|" + (s.secrets.serverUrl?.trimEnd('/') ?: "") + "|" + (s.secrets.username ?: "")
-
     internal fun unionHistory(a: JsonElement, b: JsonElement): JsonElement {
-        val x = SectionCodec.decode(SyncedHistory.serializer(), a) ?: SyncedHistory()
-        val y = SectionCodec.decode(SyncedHistory.serializer(), b) ?: SyncedHistory()
+        val x = SectionCodec.require(SyncedHistory.serializer(), a)
+        val y = SectionCodec.require(SyncedHistory.serializer(), b)
         val watch = (x.watch + y.watch).distinctBy { Triple(it.source, it.channelKey, it.startedAt) }
             .sortedByDescending { it.startedAt }.take(MAX_WATCH)
         val progress = (x.progress + y.progress).groupBy { Triple(it.source, it.kind, it.itemId) }

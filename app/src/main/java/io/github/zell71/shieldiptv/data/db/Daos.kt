@@ -7,7 +7,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 import androidx.room.Transaction
-import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -24,12 +23,45 @@ interface SourceDao {
     @Insert
     suspend fun insert(source: SourceEntity): Long
 
-    @Update
-    suspend fun update(source: SourceEntity)
+    @Query("SELECT COUNT(*) FROM sources")
+    suspend fun count(): Int
+
+    // Each refresh writes only its own columns, so refreshes that overlap keep each other's results.
+
+    @Query("UPDATE sources SET lastRefreshedAt = :at, lastError = NULL, channelCount = :channels, " +
+        "serverTimeZone = COALESCE(:timeZone, serverTimeZone) WHERE id = :id")
+    suspend fun markRefreshed(id: Long, at: Long, channels: Int, timeZone: String?)
+
+    @Query("UPDATE sources SET lastError = :error WHERE id = :id")
+    suspend fun markRefreshFailed(id: Long, error: String)
+
+    @Query("UPDATE sources SET guideCoversUntil = :coversUntil, guideCheckedAt = :at, guideError = NULL WHERE id = :id")
+    suspend fun markGuide(id: Long, coversUntil: Long?, at: Long)
+
+    @Query("UPDATE sources SET guideCheckedAt = :at, guideError = :error WHERE id = :id")
+    suspend fun markGuideFailed(id: Long, at: Long, error: String)
+
+    @Query("UPDATE sources SET mediaRefreshedAt = :at, movieCount = :movies, seriesCount = :series, mediaError = NULL WHERE id = :id")
+    suspend fun markMedia(id: Long, at: Long, movies: Int, series: Int)
+
+    @Query("UPDATE sources SET mediaError = :error WHERE id = :id")
+    suspend fun markMediaFailed(id: Long, error: String)
+
+    @Query("UPDATE sources SET playlistGuideUrl = :sealedUrl WHERE id = :id")
+    suspend fun setPlaylistGuideUrl(id: Long, sealedUrl: String?)
+
+    @Query("UPDATE sources SET name = :name, type = :type, liveExtension = :liveExtension WHERE id = :id")
+    suspend fun setDetails(id: Long, name: String, type: String, liveExtension: String)
+
+    @Query("UPDATE sources SET syncId = :syncId WHERE id = :id")
+    suspend fun setSyncId(id: Long, syncId: String)
 
     @Query("DELETE FROM sources WHERE id = :id")
     suspend fun delete(id: Long)
 }
+
+/** How much of a guide is saved: channels with any programmes, and channels that run past a given time. */
+data class GuideCoverage(val channels: Int, val covered: Int)
 
 /** A channel row with the raw name of the category it came from. */
 data class ChannelWithCategory(
@@ -39,16 +71,16 @@ data class ChannelWithCategory(
 
 @Dao
 abstract class ChannelDao {
-    /** Every version of a channel in a source, across all categories, matched on its tidied name. */
+    /** Every version of a channel in a source, across all categories. */
     @Query(
         """
         SELECT ch.*, c.rawName AS categoryName FROM channels ch
         LEFT JOIN categories c ON c.sourceId = ch.sourceId AND c.categoryId = ch.categoryId
-        WHERE ch.sourceId = :sourceId AND ch.baseName = :baseName COLLATE NOCASE
+        WHERE ch.sourceId = :sourceId AND ch.channelKey = :channelKey
         ORDER BY c.sortOrder, ch.sortOrder
         """
     )
-    abstract suspend fun versionsOf(sourceId: Long, baseName: String): List<ChannelWithCategory>
+    abstract suspend fun versionsOf(sourceId: Long, channelKey: String): List<ChannelWithCategory>
 
     @Query("SELECT * FROM categories WHERE sourceId = :sourceId ORDER BY sortOrder")
     abstract fun observeCategories(sourceId: Long): Flow<List<CategoryEntity>>
@@ -73,6 +105,13 @@ abstract class ChannelDao {
 
     @Query("SELECT * FROM channels WHERE sourceId = :sourceId")
     abstract suspend fun allChannels(sourceId: Long): List<ChannelEntity>
+
+    @Query("UPDATE channels SET guideId = :guideId WHERE sourceId = :sourceId AND streamId = :streamId")
+    abstract suspend fun setGuideId(sourceId: Long, streamId: String, guideId: String?)
+
+    /** The most days of past shows any channel in a source keeps, for how far back its guide goes. */
+    @Query("SELECT COALESCE(MAX(archiveDays), 0) FROM channels WHERE sourceId = :sourceId")
+    abstract fun observeLongestArchive(sourceId: Long): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertCategories(items: List<CategoryEntity>)
@@ -111,18 +150,26 @@ abstract class GuideDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertProgrammeChunk(items: List<ProgrammeEntity>)
 
-    @Query("DELETE FROM programmes WHERE sourceId = :sourceId AND stop < :before")
-    abstract suspend fun trimProgrammes(sourceId: Long, before: Long)
+    /** Drops past programmes: sooner for channels without a longer archive, later for those with one. */
+    @Query(
+        "DELETE FROM programmes WHERE sourceId = :sourceId AND (stop < :archiveBefore OR (stop < :before AND channelId NOT IN " +
+            "(SELECT guideId FROM channels WHERE sourceId = :sourceId AND archiveDays > 0 AND guideId IS NOT NULL)))"
+    )
+    abstract suspend fun trimProgrammes(sourceId: Long, before: Long, archiveBefore: Long)
+
+    /** Clears what a channel was going to show, before a new download says it again. */
+    @Query("DELETE FROM programmes WHERE sourceId = :sourceId AND channelId = :channelId AND stop > :now")
+    abstract suspend fun deleteUpcoming(sourceId: Long, channelId: String, now: Long)
+
+    /** How many channels have any programmes saved, and how many of those have one ending after [after]. */
+    @Query(
+        "SELECT COUNT(*) AS channels, COALESCE(SUM(lastStop > :after), 0) AS covered FROM " +
+            "(SELECT MAX(stop) AS lastStop FROM programmes WHERE sourceId = :sourceId GROUP BY channelId)"
+    )
+    abstract suspend fun coverage(sourceId: Long, after: Long): GuideCoverage
 
     @Query("SELECT MAX(stop) FROM programmes WHERE sourceId = :sourceId")
     abstract suspend fun latestStop(sourceId: Long): Long?
-
-    /** Merges a new download into the saved guide: same channel and start time are updated, the rest added. */
-    @Transaction
-    open suspend fun mergeProgrammes(sourceId: Long, items: List<ProgrammeEntity>, keepAfter: Long) {
-        items.chunked(500).forEach { upsertProgrammeChunk(it) }
-        trimProgrammes(sourceId, keepAfter)
-    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun upsertGuideChannels(items: List<GuideChannelEntity>)
@@ -147,7 +194,7 @@ abstract class GuideDao {
 
     @Query(
         "SELECT ch.* FROM channels ch INNER JOIN favourites f " +
-            "ON f.sourceId = ch.sourceId AND f.channelKey = lower(ch.baseName) " +
+            "ON f.sourceId = ch.sourceId AND f.channelKey = ch.channelKey " +
             "WHERE ch.sourceId = :sourceId ORDER BY f.addedAt, ch.sortOrder"
     )
     abstract fun observeFavouriteChannels(sourceId: Long): Flow<List<ChannelEntity>>
@@ -160,6 +207,9 @@ abstract class GuideDao {
 
     @Query("SELECT * FROM reminders WHERE stop > :after ORDER BY start")
     abstract suspend fun allReminders(after: Long): List<ReminderEntity>
+
+    @Query("SELECT COUNT(*) FROM reminders WHERE sourceId = :sourceId AND channelKey = :channelKey AND start = :start")
+    abstract suspend fun countReminder(sourceId: Long, channelKey: String, start: Long): Int
 
     @Upsert
     abstract suspend fun addReminder(reminder: ReminderEntity)
@@ -202,7 +252,7 @@ abstract class GuideDao {
 
     @Query(
         "SELECT ch.* FROM channels ch INNER JOIN custom_group_channels g " +
-            "ON g.sourceId = ch.sourceId AND g.channelKey = lower(ch.baseName) " +
+            "ON g.sourceId = ch.sourceId AND g.channelKey = ch.channelKey " +
             "WHERE g.groupId = :groupId ORDER BY g.addedAt, ch.sortOrder"
     )
     abstract fun observeGroupChannels(groupId: Long): Flow<List<ChannelEntity>>
@@ -216,7 +266,7 @@ abstract class GuideDao {
     @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND baseName LIKE :pattern ESCAPE '\\' ORDER BY (baseName LIKE :prefix ESCAPE '\\') DESC, sortOrder LIMIT :limit")
     abstract suspend fun searchChannels(sourceId: Long, pattern: String, prefix: String, limit: Int): List<ChannelEntity>
 
-    @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND lower(baseName) IN (:keys) ORDER BY sortOrder")
+    @Query("SELECT * FROM channels WHERE sourceId = :sourceId AND channelKey IN (:keys) ORDER BY sortOrder")
     abstract suspend fun channelsByKeys(sourceId: Long, keys: List<String>): List<ChannelEntity>
 
     @Insert

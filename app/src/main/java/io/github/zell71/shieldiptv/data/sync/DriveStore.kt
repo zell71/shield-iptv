@@ -44,6 +44,12 @@ object ProfileNames {
         name.takeIf { it.startsWith(PREFIX) && it.endsWith(SUFFIX) }
             ?.removePrefix(PREFIX)?.removeSuffix(SUFFIX)?.toLongOrNull()
 
+    /**
+     * The save time for a new copy. Always later than the newest one there, so a copy from a TV whose clock
+     * runs ahead can't stay "newest" and undo what other TVs save after it.
+     */
+    fun nextTime(now: Long, saved: List<StoredProfile>): Long = maxOf(now, (saved.maxOfOrNull { it.savedAt } ?: 0L) + 1)
+
     /** Which copies to delete so only the newest [keep] stay. */
     fun toDelete(all: List<StoredProfile>, keep: Int): List<StoredProfile> =
         all.sortedByDescending { it.savedAt }.drop(keep.coerceAtLeast(1))

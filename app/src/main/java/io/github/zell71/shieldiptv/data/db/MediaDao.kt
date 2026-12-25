@@ -112,4 +112,8 @@ interface MediaDao {
 
     @Upsert
     suspend fun saveArtwork(row: ArtworkEntity)
+
+    /** Forgets titles that had no picture, so they're looked up again. */
+    @Query("DELETE FROM artwork WHERE posterUrl IS NULL AND backdropUrl IS NULL")
+    suspend fun deleteEmptyArtwork()
 }

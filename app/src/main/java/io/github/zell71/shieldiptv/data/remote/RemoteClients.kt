@@ -14,15 +14,23 @@ data class XtreamLogin(val serverUrl: String, val username: String, val password
 }
 
 object XtreamUrls {
-    /** Accepts "host:port", "http://host:port/" or a full player_api.php address. */
+    /** Accepts "host:port", "http://host:port/" or a full address such as one ending in player_api.php or get.php. */
     fun base(serverUrl: String): HttpUrl {
         var text = serverUrl.trim()
         if (!text.startsWith("http://", ignoreCase = true) && !text.startsWith("https://", ignoreCase = true)) {
             text = "http://$text"
         }
-        text = text.substringBefore('?').removeSuffix("/").removeSuffix("/player_api.php").removeSuffix("/")
+        text = text.substringBefore('?').trimEnd('/')
+        if (text.endsWith(".php", ignoreCase = true)) text = text.substringBeforeLast('/').trimEnd('/')
         return text.toHttpUrlOrNull() ?: throw SourceException("The server address doesn't look right")
     }
+
+    /**
+     * Whether an address typed into a form is sent over plain http, where anyone in between can read the
+     * login. An address with no http:// or https:// counts, because [base] uses http for it.
+     */
+    fun sendsPlainHttp(address: String): Boolean =
+        address.isNotBlank() && !address.trim().startsWith("https://", ignoreCase = true)
 
     fun api(login: XtreamLogin, action: String?): HttpUrl =
         base(login.serverUrl).newBuilder()
@@ -78,10 +86,12 @@ class XtreamClient(private val http: OkHttpClient) {
         stream(XtreamUrls.api(login, "get_live_streams")) { XtreamParser.parseStreams(it) }
     suspend fun movieCategories(login: XtreamLogin) =
         stream(XtreamUrls.api(login, "get_vod_categories")) { XtreamParser.parseCategories(it) }
-    suspend fun movies(login: XtreamLogin) = stream(XtreamUrls.api(login, "get_vod_streams")) { MediaParser.parseMovies(it) }
+    suspend fun <T> movies(login: XtreamLogin, map: (XtreamMovie) -> T) =
+        stream(XtreamUrls.api(login, "get_vod_streams")) { MediaParser.parseMovies(it, map) }
     suspend fun seriesCategories(login: XtreamLogin) =
         stream(XtreamUrls.api(login, "get_series_categories")) { XtreamParser.parseCategories(it) }
-    suspend fun series(login: XtreamLogin) = stream(XtreamUrls.api(login, "get_series")) { MediaParser.parseSeries(it) }
+    suspend fun <T> series(login: XtreamLogin, map: (XtreamSeries) -> T) =
+        stream(XtreamUrls.api(login, "get_series")) { MediaParser.parseSeries(it, map) }
     suspend fun movieInfo(login: XtreamLogin, streamId: String) =
         MediaParser.parseMovieInfo(get(XtreamUrls.withParam(XtreamUrls.api(login, "get_vod_info"), "vod_id", streamId)))
     suspend fun seriesInfo(login: XtreamLogin, seriesId: String) =
@@ -116,7 +126,10 @@ class M3uClient(private val http: OkHttpClient) {
             if (!response.isSuccessful) throw SourceException("The server answered with error ${response.code}")
             val reader = response.body?.charStream()?.buffered()
                 ?: throw SourceException("The playlist was empty")
-            reader.useLines { M3uParser.parse(it) }
+            val playlist = reader.useLines { M3uParser.parse(it) }
+            // A web page or an error message sent with status 200 has neither channels nor the header line.
+            if (playlist.entries.isEmpty() && !playlist.hasHeader) throw SourceException("That address didn't return a playlist")
+            playlist
         }
     }
 }

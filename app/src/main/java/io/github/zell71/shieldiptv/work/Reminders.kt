@@ -15,7 +15,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.zell71.shieldiptv.MainActivity
 import io.github.zell71.shieldiptv.R
+import io.github.zell71.shieldiptv.ShieldApp
 import io.github.zell71.shieldiptv.data.db.ReminderEntity
+import kotlinx.coroutines.launch
 
 /**
  * Wakes the app a couple of minutes before a show you asked to be reminded about. Inside the app a
@@ -23,6 +25,7 @@ import io.github.zell71.shieldiptv.data.db.ReminderEntity
  */
 class ReminderScheduler(private val context: Context) {
     private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val prefs = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
     fun schedule(r: ReminderEntity) {
         val at = (r.start - LEAD_MS).coerceAtLeast(System.currentTimeMillis() + 1_000)
@@ -37,30 +40,72 @@ class ReminderScheduler(private val context: Context) {
 
     fun scheduleAll(list: List<ReminderEntity>) = list.forEach { schedule(it) }
 
-    private fun pending(r: ReminderEntity): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java)
-            .putExtra(EXTRA_TITLE, r.title)
-            .putExtra(EXTRA_CHANNEL, r.channelName)
-        return PendingIntent.getBroadcast(context, requestCode(r), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    /** True once, the first time it matters: newer Androids show no notifications until you allow them. */
+    fun shouldAskToNotify(): Boolean {
+        if (canNotify(context) || prefs.getBoolean(ASKED, false)) return false
+        prefs.edit().putBoolean(ASKED, true).apply()
+        return true
     }
+
+    private fun pending(r: ReminderEntity): PendingIntent =
+        PendingIntent.getBroadcast(context, requestCode(r), intentFor(context, r), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     companion object {
         const val LEAD_MS = 2 * 60 * 1000L
+        /** A reminder that Android delivers later than this after the show started is dropped. */
+        const val LATE_MS = 5 * 60 * 1000L
         const val EXTRA_TITLE = "title"
         const val EXTRA_CHANNEL = "channel"
+        const val EXTRA_SOURCE = "source"
+        const val EXTRA_KEY = "key"
+        const val EXTRA_START = "start"
         const val CHANNEL_ID = "reminders"
+        private const val ASKED = "asked_to_notify"
 
         fun requestCode(r: ReminderEntity) = "${r.sourceId}|${r.channelKey}|${r.start}".hashCode()
+
+        fun intentFor(context: Context, r: ReminderEntity): Intent = Intent(context, ReminderReceiver::class.java)
+            .putExtra(EXTRA_TITLE, r.title)
+            .putExtra(EXTRA_CHANNEL, r.channelName)
+            .putExtra(EXTRA_SOURCE, r.sourceId)
+            .putExtra(EXTRA_KEY, r.channelKey)
+            .putExtra(EXTRA_START, r.start)
+
+        fun canNotify(context: Context) = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
 }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val container = (context.applicationContext as? ShieldApp)?.container ?: return
+        val pending = goAsync()
+        container.appScope.launch {
+            try {
+                ReminderNotifier(context) { source, key, start -> container.repository.hasReminder(source, key, start) }
+                    .show(intent, System.currentTimeMillis())
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** Shows a reminder, unless it was removed since the alarm was set or Android delivered it too late. */
+class ReminderNotifier(
+    private val context: Context,
+    private val stillSet: suspend (sourceId: Long, channelKey: String, start: Long) -> Boolean,
+) {
+    suspend fun show(intent: Intent, now: Long) {
         val title = intent.getStringExtra(ReminderScheduler.EXTRA_TITLE) ?: return
-        val channel = intent.getStringExtra(ReminderScheduler.EXTRA_CHANNEL) ?: ""
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        val key = intent.getStringExtra(ReminderScheduler.EXTRA_KEY) ?: return
+        val source = intent.getLongExtra(ReminderScheduler.EXTRA_SOURCE, -1)
+        val start = intent.getLongExtra(ReminderScheduler.EXTRA_START, 0)
+        if (!ReminderScheduler.canNotify(context)) return
+        val timing = timing(start, now) ?: return
+        // The show can be cancelled here, on another TV, or along with its whole playlist.
+        if (!stillSet(source, key, start)) return
+        val channel = intent.getStringExtra(ReminderScheduler.EXTRA_CHANNEL).orEmpty()
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
             NotificationChannel(ReminderScheduler.CHANNEL_ID, "Show reminders", NotificationManager.IMPORTANCE_HIGH)
@@ -71,12 +116,25 @@ class ReminderReceiver : BroadcastReceiver() {
         )
         val notification = NotificationCompat.Builder(context, ReminderScheduler.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("$title starts soon")
-            .setContentText(if (channel.isBlank()) "Starting in about 2 minutes" else "On $channel in about 2 minutes")
+            .setContentTitle(title)
+            .setContentText(if (channel.isBlank()) timing else "$timing on $channel")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(title.hashCode(), notification) }
+        runCatching { NotificationManagerCompat.from(context).notify("$source|$key|$start".hashCode(), notification) }
+    }
+
+    companion object {
+        /** "Starts in 2 minutes", or null when the show started too long ago to be worth a reminder. */
+        fun timing(start: Long, now: Long): String? {
+            if (now - start > ReminderScheduler.LATE_MS) return null
+            val minutes = (start - now + 59_999) / 60_000
+            return when {
+                minutes > 1 -> "Starts in $minutes minutes"
+                minutes == 1L -> "Starts in a minute"
+                else -> "Has started"
+            }
+        }
     }
 }

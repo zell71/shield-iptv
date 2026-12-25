@@ -3,6 +3,8 @@ package io.github.zell71.shieldiptv.data.prefs
 import android.content.Context
 import io.github.zell71.shieldiptv.domain.ChannelMerging
 import io.github.zell71.shieldiptv.domain.NavLayout
+import io.github.zell71.shieldiptv.domain.Regions
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,7 +65,7 @@ class UiPrefs(context: Context) {
     }
 
     private fun load() = UiState(
-        pinnedCountries = (prefs.getString(PINNED, null) ?: "UK").split(',').filter { it.isNotBlank() },
+        pinnedCountries = (prefs.getString(PINNED, null) ?: Regions.pinned(Locale.getDefault().country)).split(',').filter { it.isNotBlank() },
         expandedGroups = prefs.getStringSet(EXPANDED, null)?.toSet() ?: emptySet(),
         showHidden = prefs.getBoolean(SHOW_HIDDEN, false),
         preferredQualities = prefs.getString(QUALITIES, null)?.split(',')?.filter { it.isNotBlank() }

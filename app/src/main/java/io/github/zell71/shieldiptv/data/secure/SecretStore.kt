@@ -25,11 +25,11 @@ data class SourceSecrets(
 }
 
 /** Encrypts source secrets with an AES key held in the Android Keystore. */
-class SecretStore(context: Context) {
+class SecretStore(context: Context) : SecretVault {
     private val prefs = context.getSharedPreferences("secure_sources", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun put(sourceId: Long, secrets: SourceSecrets) {
+    override fun put(sourceId: Long, secrets: SourceSecrets) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.doFinal(json.encodeToString(SourceSecrets.serializer(), secrets).toByteArray())
@@ -37,7 +37,7 @@ class SecretStore(context: Context) {
         prefs.edit().putString(name(sourceId), stored).apply()
     }
 
-    fun get(sourceId: Long): SourceSecrets? {
+    override fun get(sourceId: Long): SourceSecrets? {
         val stored = prefs.getString(name(sourceId), null) ?: return null
         val parts = stored.split(':')
         if (parts.size != 2) return null
@@ -49,8 +49,7 @@ class SecretStore(context: Context) {
         }.getOrNull()
     }
 
-    /** A single secret value that isn't tied to a source, such as your TMDB key. */
-    fun putText(key: String, value: String?) {
+    override fun putText(key: String, value: String?) {
         if (value.isNullOrBlank()) {
             prefs.edit().remove("text_$key").apply()
             return
@@ -61,7 +60,7 @@ class SecretStore(context: Context) {
         prefs.edit().putString("text_$key", encode(cipher.iv) + ":" + encode(encrypted)).apply()
     }
 
-    fun getText(key: String): String? {
+    override fun getText(key: String): String? {
         val parts = prefs.getString("text_$key", null)?.split(':') ?: return null
         if (parts.size != 2) return null
         return runCatching {
@@ -71,20 +70,24 @@ class SecretStore(context: Context) {
         }.getOrNull()
     }
 
-    /** The random key for database values (see FieldCipher), made on first use. */
-    fun fieldKey(): ByteArray {
-        getText(FIELD_KEY)?.let { return Base64.decode(it, Base64.NO_WRAP) }
-        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-        putText(FIELD_KEY, Base64.encodeToString(key, Base64.NO_WRAP))
-        return key
-    }
+    @Synchronized
+    override fun fieldKey(): ByteArray = loadOrMakeFieldKey(
+        isStored = { prefs.contains("text_$FIELD_KEY") },
+        read = { getText(FIELD_KEY) },
+        save = { putText(FIELD_KEY, it) },
+    )
 
-    fun remove(sourceId: Long) {
+    @Synchronized
+    override fun removeFieldKey() = putText(FIELD_KEY, null)
+
+    override fun remove(sourceId: Long) {
         prefs.edit().remove(name(sourceId)).apply()
     }
 
     private fun name(sourceId: Long) = "source_$sourceId"
 
+    /** Synchronized, so two threads at first launch can't each make a key and lose what the first one locked. */
+    @Synchronized
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }

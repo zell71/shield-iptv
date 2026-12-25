@@ -1,6 +1,10 @@
 package io.github.zell71.shieldiptv.data.remote
 
 import java.io.InputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.DecodeSequenceMode
 import kotlinx.serialization.json.Json
@@ -43,15 +47,32 @@ object XtreamParser {
             ?: throw SourceException("The server's reply wasn't an Xtream login reply")
         val user = root["user_info"] as? JsonObject
             ?: throw SourceException("The provider rejected the login")
-        if (user.str("auth") == "0") throw SourceException("The provider rejected the login")
+        if (user.str("auth")?.lowercase() in setOf("0", "false")) throw SourceException("The provider rejected the login")
         return XtreamAccount(
-            status = user.str("status") ?: "Unknown",
+            status = user.str("status")?.trim()?.takeIf { it.isNotEmpty() } ?: "Unknown",
             expiresAt = user.str("exp_date")?.toLongOrNull(),
             maxConnections = user.str("max_connections")?.toIntOrNull(),
             activeConnections = user.str("active_cons")?.toIntOrNull(),
             timeZone = (root["server_info"] as? JsonObject)?.str("timezone")?.takeIf { it.isNotBlank() },
         )
     }
+
+    /**
+     * Why an account can't be used, or null when it's fine to go on. Only statuses that clearly mean no
+     * are refused: servers leave the field out, or use their own words such as Trial, for accounts that play.
+     */
+    fun refusal(account: XtreamAccount, zone: ZoneId = ZoneId.systemDefault()): String? = when (account.status.lowercase()) {
+        "banned", "disabled" -> "The provider says this account is ${account.status.lowercase()}"
+        "expired" -> {
+            val ended = account.expiresAt?.takeIf { it > 0 }?.let { seconds ->
+                runCatching { expiryDate.format(Instant.ofEpochSecond(seconds).atZone(zone)) }.getOrNull()
+            }
+            if (ended != null) "The provider says this account expired on $ended" else "The provider says this account has expired"
+        }
+        else -> null
+    }
+
+    private val expiryDate = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
     fun parseCategories(body: String): List<XtreamCategory> = parseCategories(objects(body.byteInputStream()))
 

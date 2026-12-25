@@ -17,6 +17,11 @@ val localSecrets = Properties().apply {
 fun secret(name: String): String = (localSecrets.getProperty(name) ?: System.getenv(name) ?: "").trim()
 fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+// The database's layout for each version, which has to be committed (see data/db/Migrations.kt).
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "io.github.zell71.shieldiptv"
     compileSdk = 36
@@ -106,6 +111,7 @@ dependencies {
     implementation(libs.androidx.tv.material)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.session)
     implementation(libs.media3.ui)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
@@ -120,6 +126,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.xpp3)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.robolectric)

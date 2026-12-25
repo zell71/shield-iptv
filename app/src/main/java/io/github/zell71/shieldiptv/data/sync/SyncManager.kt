@@ -5,8 +5,10 @@ import android.util.Base64
 import androidx.room.InvalidationTracker
 import io.github.zell71.shieldiptv.data.db.AppDatabase
 import io.github.zell71.shieldiptv.data.prefs.UiPrefs
-import io.github.zell71.shieldiptv.data.secure.SecretStore
+import io.github.zell71.shieldiptv.data.secure.SecretVault
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,7 +24,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-enum class SyncPhase { NotConfigured, SignedOut, ShowingCode, Passphrase, Ready }
+/** Loading only lasts a moment at launch, while the saved sign-in is unlocked. */
+enum class SyncPhase { Loading, NotConfigured, SignedOut, ShowingCode, Passphrase, Ready }
 
 /** What Settings > Account shows. Holds no secrets: no tokens, no passphrase, no key. */
 data class SyncUiState(
@@ -50,46 +53,64 @@ class SyncManager(
     context: Context,
     private val db: AppDatabase,
     private val uiPrefs: UiPrefs,
-    private val secrets: SecretStore,
+    private val secrets: SecretVault,
     private val auth: GoogleAuthClient,
     private val http: okhttp3.OkHttpClient,
     private val bridge: ProfileBridge,
     private val scope: CoroutineScope,
     private val afterApply: (refresh: List<Long>) -> Unit,
 ) {
-    private val prefs = context.getSharedPreferences("sync", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(SyncMarks.PREFS, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Mutex()
-    private val _state = MutableStateFlow(initialState())
+    private val _state = MutableStateFlow(SyncUiState(SyncPhase.Loading))
     val state: StateFlow<SyncUiState> = _state.asStateFlow()
 
     private var pollJob: Job? = null
-    private var pendingJob: Job? = null
+    private val started = CompletableDeferred<Unit>()
+    private val afterChange = Debouncer(scope, CHANGE_DELAY_MS) { syncIfChanged() }
     @Volatile private var access: GoogleTokens? = null
 
-    /** Watches for changes to synced settings, and syncs a minute after the last one. */
+    /**
+     * Unlocks the saved sign-in, then watches for changes to synced settings and syncs a minute after the
+     * last one. All in the background, because the Keystore and the database are both slow to open.
+     */
     fun start() {
-        db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(WATCHED_TABLES) {
-            override fun onInvalidated(tables: Set<String>) = changed()
-        })
-        scope.launch { uiPrefs.state.drop(1).collect { changed() } }
+        scope.launch {
+            try {
+                _state.value = initialState()
+            } finally {
+                started.complete(Unit)
+            }
+            db.invalidationTracker.addObserver(object : InvalidationTracker.Observer(WATCHED_TABLES) {
+                override fun onInvalidated(tables: Set<String>) = changed()
+            })
+            uiPrefs.state.drop(1).collect { changed() }
+        }
     }
 
     /** Called on launch: pulls anything changed on another TV. */
     fun syncOnLaunch() {
-        if (_state.value.phase == SyncPhase.Ready && _state.value.syncOn) scope.launch { syncNow() }
+        scope.launch {
+            started.await()
+            if (_state.value.phase == SyncPhase.Ready && _state.value.syncOn) syncNow()
+        }
     }
 
     /** Something synced changed on this TV (Room tables are watched; other callers use this directly). */
     fun changed() {
-        if (_state.value.phase != SyncPhase.Ready) return
-        pendingJob?.cancel()
-        pendingJob = scope.launch {
-            delay(CHANGE_DELAY_MS)
-            val now = System.currentTimeMillis()
-            val anyChanged = lock.withLock { noteChanges(bridge.snapshot(now), now) }
-            if (anyChanged && _state.value.syncOn) syncNow()
+        if (_state.value.phase == SyncPhase.Ready) afterChange.poke()
+    }
+
+    private suspend fun syncIfChanged() {
+        val now = System.currentTimeMillis()
+        val anyChanged = try {
+            lock.withLock { _state.value.phase == SyncPhase.Ready && noteChanges(bridge.snapshot(now), now) }
+        } catch (e: UnreadableLoginException) {
+            _state.update { it.copy(error = friendly(e)) }
+            false
         }
+        if (anyChanged && _state.value.syncOn) syncNow()
     }
 
     // ---- Signing in ----
@@ -98,10 +119,13 @@ class SyncManager(
         if (!auth.isConfigured) return
         pollJob?.cancel()
         pollJob = scope.launch {
+            started.await()
             _state.update { it.copy(busy = "Asking Google for a code...", error = null) }
             val code = try {
                 auth.requestCode()
-            } catch (e: IOException) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _state.update { it.copy(phase = SyncPhase.SignedOut, busy = null, error = friendly(e)) }
                 return@launch
             }
@@ -119,7 +143,14 @@ class SyncManager(
                     TokenPoll.Denied -> return@launch signedOut("Sign-in was declined on the phone.")
                     TokenPoll.Expired -> return@launch signedOut("The code ran out before it was used. Try again.")
                     is TokenPoll.Failed -> return@launch signedOut(result.message)
-                    is TokenPoll.Granted -> return@launch granted(result.tokens)
+                    // Saving the sign-in uses the Keystore, which fails in its own ways on some TVs.
+                    is TokenPoll.Granted -> return@launch try {
+                        granted(result.tokens)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        signedOut(friendly(e))
+                    }
                 }
             }
             signedOut("The code ran out before it was used. Try again.")
@@ -196,8 +227,13 @@ class SyncManager(
             clearSyncMarks()
             prefs.edit().putBoolean(SYNC_ON, true).apply()
             _state.value = SyncUiState(SyncPhase.Ready, email = secrets.getText(EMAIL), syncOn = true, busy = "Syncing...")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: SignedOutException) {
             signedOut(friendly(e))
+        } catch (e: OutOfMemoryError) {
+            // Stretching the passphrase takes 64 MB at once, which a small TV may not have free.
+            _state.update { it.copy(busy = null, error = "This TV ran out of memory. Close other apps, restart it and try again.") }
         } catch (e: Exception) {
             _state.update { it.copy(busy = null, error = friendly(e)) }
         }
@@ -228,6 +264,8 @@ class SyncManager(
     suspend fun syncNow() {
         if (_state.value.phase != SyncPhase.Ready) return
         lock.withLock {
+            // Signing out while this waited for the lock is no reason to ask for a sign-in.
+            if (_state.value.phase != SyncPhase.Ready) return@withLock
             val accountId = secrets.getText(ACCOUNT_ID) ?: return@withLock signedOut("Sign in again.")
             _state.update { it.copy(busy = "Syncing...", error = null) }
             val now = System.currentTimeMillis()
@@ -239,12 +277,17 @@ class SyncManager(
                 noteChanges(local, now)
                 val result = ProfileMerge.merge(local, stamps(), base(), remote, now)
                 if (result.applyLocally.isNotEmpty()) afterApply(bridge.apply(result.applyLocally))
-                result.upload?.let { store.save(seal(it, accountId), now) }
+                result.upload?.let { profile ->
+                    val savedAt = ProfileNames.nextTime(now, versions)
+                    store.save(seal(profile.copy(savedAt = savedAt), accountId), savedAt)
+                }
                 saveBase(result.newBase)
                 saveSeen(bridge.snapshot(now).mapValues { SectionCodec.hash(it.value) })
                 prefs.edit().putLong(LAST_SYNC, now).apply()
                 val kept = if (result.upload != null) runCatching { store.versions() }.getOrDefault(versions) else versions
                 _state.update { it.copy(busy = null, lastSyncAt = now, versions = kept.map { v -> v.savedAt }) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: WrongPassphraseException) {
                 KeystoreAeadKey.delete()
                 _state.value = SyncUiState(SyncPhase.Passphrase, email = secrets.getText(EMAIL), existingProfile = true,
@@ -265,16 +308,20 @@ class SyncManager(
                 _state.update { it.copy(busy = "Restoring the copy you picked...", error = null) }
                 try {
                     val store = store()
-                    val version = store.versions().firstOrNull { it.savedAt == savedAt }
+                    val versions = store.versions()
+                    val version = versions.firstOrNull { it.savedAt == savedAt }
                         ?: throw DriveException("That copy is no longer in your Google Drive")
                     val profile = decode(store.read(version), accountId)
                     val now = System.currentTimeMillis()
                     afterApply(bridge.apply(profile.sections.mapValues { it.value.data }))
-                    val fresh = Profile(savedAt = now, sections = profile.sections.mapValues { Section(now, it.value.data) })
-                    store.save(seal(fresh, accountId), now)
+                    val nextTime = ProfileNames.nextTime(now, versions)
+                    val fresh = Profile(savedAt = nextTime, sections = profile.sections.mapValues { Section(now, it.value.data) })
+                    store.save(seal(fresh, accountId), nextTime)
                     saveBase(fresh.sections.mapValues { SectionCodec.hash(it.value.data) })
                     saveSeen(bridge.snapshot(now).mapValues { SectionCodec.hash(it.value) })
                     _state.update { it.copy(busy = null, lastSyncAt = now, versions = store.versions().map { v -> v.savedAt }) }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: SignedOutException) {
                     signedOut(friendly(e))
                 } catch (e: Exception) {
@@ -293,7 +340,7 @@ class SyncManager(
     fun signOut(removeFromTv: Boolean) {
         scope.launch {
             lock.withLock {
-                pendingJob?.cancel()
+                afterChange.cancel()
                 secrets.getText(REFRESH)?.let { auth.revoke(it) }
                 forget()
                 if (removeFromTv) bridge.clearAll()
@@ -342,7 +389,11 @@ class SyncManager(
         // A different salt means the passphrase was set again elsewhere.
         if (ProfileCrypto.params(bytes) != params) throw WrongPassphraseException()
         val plain = ProfileCrypto.open(KeystoreAeadKey(), bytes, accountId)
-        return json.decodeFromString(Profile.serializer(), plain.decodeToString())
+        val profile = json.decodeFromString(Profile.serializer(), plain.decodeToString())
+        if (profile.format > Profile.FORMAT) {
+            throw BadProfileException("This profile was saved by a newer version of the app. Update this TV first.")
+        }
+        return profile
     }
 
     private fun seal(profile: Profile, accountId: String): ByteArray {
@@ -402,7 +453,7 @@ class SyncManager(
     }
 
     private fun friendly(e: Exception): String = when (e) {
-        is SignedOutException, is GoogleAuthException, is DriveException, is BadProfileException -> e.message ?: "Something went wrong"
+        is SignedOutException, is GoogleAuthException, is DriveException, is BadProfileException, is UnreadableLoginException -> e.message ?: "Something went wrong"
         is IOException -> "Couldn't reach Google. Check the internet connection and try again."
         else -> "Something went wrong with sync. Try again."
     }
@@ -423,9 +474,9 @@ class SyncManager(
         private const val KDF_T = "kdf_iterations"
         private const val KDF_P = "kdf_parallelism"
         private const val KDF_SALT = "kdf_salt"
-        private const val BASE = "base_"
-        private const val SEEN = "seen_"
-        private const val STAMP = "stamp_"
+        private const val BASE = SyncMarks.BASE
+        private const val SEEN = SyncMarks.SEEN
+        private const val STAMP = SyncMarks.STAMP
 
         /** Why a new passphrase can't be used, or null when it's fine. */
         fun passphraseProblem(passphrase: CharArray, confirm: String?): String? = when {

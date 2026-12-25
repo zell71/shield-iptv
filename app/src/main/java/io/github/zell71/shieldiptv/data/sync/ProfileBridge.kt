@@ -12,9 +12,12 @@ import io.github.zell71.shieldiptv.data.db.SourceEntity
 import io.github.zell71.shieldiptv.data.db.WatchEventEntity
 import io.github.zell71.shieldiptv.data.media.MediaRepository
 import io.github.zell71.shieldiptv.data.prefs.UiPrefs
-import io.github.zell71.shieldiptv.data.secure.SecretStore
+import io.github.zell71.shieldiptv.data.secure.SecretVault
+import io.github.zell71.shieldiptv.data.secure.SourceSecrets
 import io.github.zell71.shieldiptv.domain.NavLayout
 import java.util.UUID
+import androidx.room.withTransaction
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
 
 /**
@@ -23,16 +26,17 @@ import kotlinx.serialization.json.JsonElement
  */
 class ProfileBridge(
     private val db: AppDatabase,
-    private val secrets: SecretStore,
+    private val secrets: SecretVault,
     private val repository: SourceRepository,
     private val media: MediaRepository,
     private val uiPrefs: UiPrefs,
 ) {
+    /** Throws UnreadableLoginException rather than leave a playlist out. */
     suspend fun snapshot(now: Long): Map<String, JsonElement> {
         val sources = withSyncIds()
         val syncOf = sources.associate { it.id to it.syncId }
-        val synced = sources.mapNotNull { s ->
-            secrets.get(s.id)?.let { SyncedSource(s.syncId, s.name, s.type, s.liveExtension, it) }
+        val synced = sources.map { s ->
+            SyncedSource(s.syncId, s.name, s.type, s.liveExtension, secrets.get(s.id) ?: throw UnreadableLoginException())
         }
         val dao = db.sync()
         val ui = uiPrefs.state.value
@@ -85,20 +89,75 @@ class ProfileBridge(
                     }.sortedByDescending { it.updatedAt }.take(ProfileMerge.MAX_PROGRESS),
                 )
             ),
-            Sections.KEYS to SectionCodec.keys(SyncedKeys(tmdb = media.tmdbKey)),
+            Sections.KEYS to SectionCodec.keys(SyncedKeys(tmdb = media.tmdbKey())),
         )
     }
 
     /**
      * Writes parts from the saved profile into this TV. Returns the playlists that are new or have a new
-     * login, so they can be refreshed.
+     * login, so they can be refreshed. Everything is read first and written together, so a part that can't
+     * be read, or a write that fails, leaves this TV exactly as it was.
      */
     suspend fun apply(parts: Map<String, JsonElement>): List<Long> {
-        val changed = parts[Sections.SOURCES]?.let { applySources(SectionCodec.decodeList(SyncedSource.serializer(), it)) }.orEmpty()
-        val idOf = withSyncIds().associate { it.syncId to it.id }
-        val dao = db.sync()
+        fun <T> list(name: String, serializer: KSerializer<T>): List<T>? = parts[name]?.let { SectionCodec.requireList(serializer, it) }
+        fun <T> one(name: String, serializer: KSerializer<T>): T? = parts[name]?.let { SectionCodec.require(serializer, it) }
 
-        parts[Sections.UI]?.let { SectionCodec.decode(SyncedUi.serializer(), it) }?.let { u ->
+        val sources = list(Sections.SOURCES, SyncedSource.serializer())
+        val ui = one(Sections.UI, SyncedUi.serializer())
+        val favourites = list(Sections.FAVOURITES, SyncedFavourite.serializer())
+        val hidden = list(Sections.HIDDEN, SyncedHidden.serializer())
+        val groups = list(Sections.GROUPS, SyncedGroup.serializer())
+        val reminders = list(Sections.REMINDERS, SyncedReminder.serializer())
+        val history = one(Sections.HISTORY, SyncedHistory.serializer())
+        val keys = one(Sections.KEYS, SyncedKeys.serializer())
+
+        val logins = LoginChanges()
+        val idOf: Map<String, Long>
+        try {
+            idOf = db.withTransaction {
+                sources?.let { applySources(it, logins) }
+                val ids = withSyncIds().associate { it.syncId to it.id }
+                val dao = db.sync()
+                favourites?.let { items ->
+                    dao.replaceFavourites(items.mapNotNull { f -> ids[f.source]?.let { FavouriteEntity(it, f.channelKey, f.name, f.addedAt) } })
+                }
+                hidden?.let { items ->
+                    dao.replaceCategoryPrefs(items.mapNotNull { h -> ids[h.source]?.let { CategoryPrefEntity(it, h.mergedKey, h.hidden) } })
+                }
+                groups?.let { items ->
+                    dao.replaceGroups(items.mapNotNull { g ->
+                        ids[g.source]?.let { id ->
+                            CustomGroupEntity(0, id, g.name.take(40), g.createdAt) to
+                                g.members.map { CustomGroupChannelEntity(0, id, it.channelKey, it.addedAt) }
+                        }
+                    })
+                }
+                reminders?.let { items ->
+                    dao.replaceReminders(items.mapNotNull { r ->
+                        ids[r.source]?.let { ReminderEntity(it, r.channelKey, r.start, r.stop, r.channelName, r.title) }
+                    })
+                }
+                history?.let { h ->
+                    dao.replaceHistory(
+                        h.watch.mapNotNull { w -> ids[w.source]?.let { WatchEventEntity(0, it, w.channelKey, w.channelName, w.startedAt, w.endedAt) } },
+                        h.progress.mapNotNull { p ->
+                            ids[p.source]?.let {
+                                ProgressEntity(it, p.kind, p.itemId, p.title, p.posterUrl, p.seriesId, p.season, p.episode,
+                                    p.extension, p.positionMs, p.durationMs, p.updatedAt)
+                            }
+                        },
+                    )
+                }
+                ids
+            }
+        } catch (e: Throwable) {
+            // Logins aren't part of the database, so they're put back by hand.
+            logins.before.forEach { (id, old) -> if (old == null) secrets.remove(id) else secrets.put(id, old) }
+            throw e
+        }
+        logins.removed.forEach { repository.forgetLogin(it) }
+
+        ui?.let { u ->
             val current = uiPrefs.state.value
             uiPrefs.restore(
                 current.copy(
@@ -112,77 +171,55 @@ class ProfileBridge(
                 )
             )
         }
-        parts[Sections.FAVOURITES]?.let { e ->
-            dao.replaceFavourites(SectionCodec.decodeList(SyncedFavourite.serializer(), e).mapNotNull { f ->
-                idOf[f.source]?.let { FavouriteEntity(it, f.channelKey, f.name, f.addedAt) }
-            })
-        }
-        parts[Sections.HIDDEN]?.let { e ->
-            dao.replaceCategoryPrefs(SectionCodec.decodeList(SyncedHidden.serializer(), e).mapNotNull { h ->
-                idOf[h.source]?.let { CategoryPrefEntity(it, h.mergedKey, h.hidden) }
-            })
-        }
-        parts[Sections.GROUPS]?.let { e ->
-            dao.replaceGroups(SectionCodec.decodeList(SyncedGroup.serializer(), e).mapNotNull { g ->
-                idOf[g.source]?.let { id ->
-                    CustomGroupEntity(0, id, g.name.take(40), g.createdAt) to
-                        g.members.map { CustomGroupChannelEntity(0, id, it.channelKey, it.addedAt) }
-                }
-            })
-        }
-        parts[Sections.REMINDERS]?.let { e ->
-            dao.replaceReminders(SectionCodec.decodeList(SyncedReminder.serializer(), e).mapNotNull { r ->
-                idOf[r.source]?.let { ReminderEntity(it, r.channelKey, r.start, r.stop, r.channelName, r.title) }
-            })
-        }
-        parts[Sections.HISTORY]?.let { SectionCodec.decode(SyncedHistory.serializer(), it) }?.let { h ->
-            dao.replaceHistory(
-                h.watch.mapNotNull { w -> idOf[w.source]?.let { WatchEventEntity(0, it, w.channelKey, w.channelName, w.startedAt, w.endedAt) } },
-                h.progress.mapNotNull { p ->
-                    idOf[p.source]?.let {
-                        ProgressEntity(it, p.kind, p.itemId, p.title, p.posterUrl, p.seriesId, p.season, p.episode,
-                            p.extension, p.positionMs, p.durationMs, p.updatedAt)
-                    }
-                },
-            )
-        }
-        parts[Sections.KEYS]?.let { SectionCodec.decode(SyncedKeys.serializer(), it) }?.let { media.tmdbKey = it.tmdb }
-        return changed
+        keys?.let { media.setTmdbKey(it.tmdb) }
+        return logins.toRefresh
     }
 
     /** Signing out with "remove from this TV": playlists, their logins and everything tied to them. */
     suspend fun clearAll() {
         db.sources().getAll().forEach { repository.remove(it.id) }
-        media.tmdbKey = null
+        media.setTmdbKey(null)
     }
 
-    private suspend fun applySources(remote: List<SyncedSource>): List<Long> {
+    private class LoginChanges {
+        /** What each changed playlist's login was, or null for a playlist that's new here. */
+        val before = mutableMapOf<Long, SourceSecrets?>()
+        val toRefresh = mutableListOf<Long>()
+        val removed = mutableListOf<Long>()
+    }
+
+    private suspend fun applySources(remote: List<SyncedSource>, logins: LoginChanges) {
         val local = withSyncIds().associateBy { it.syncId }
-        val changed = mutableListOf<Long>()
         for (r in remote) {
             val existing = local[r.syncId]
             if (existing == null) {
                 val id = db.sources().insert(SourceEntity(name = r.name, type = r.type, liveExtension = r.liveExtension, syncId = r.syncId))
+                // The new row can't be seen until all of this is saved, so its login is always there first.
+                logins.before[id] = null
                 secrets.put(id, r.secrets)
-                changed += id
+                logins.toRefresh += id
             } else {
                 if (existing.name != r.name || existing.liveExtension != r.liveExtension || existing.type != r.type) {
-                    db.sources().update(existing.copy(name = r.name, liveExtension = r.liveExtension, type = r.type))
+                    db.sources().setDetails(existing.id, r.name, r.type, r.liveExtension)
                 }
-                if (secrets.get(existing.id) != r.secrets) {
+                val saved = secrets.get(existing.id)
+                if (saved != r.secrets) {
+                    logins.before[existing.id] = saved
                     secrets.put(existing.id, r.secrets)
-                    changed += existing.id
+                    logins.toRefresh += existing.id
                 }
             }
         }
         val keep = remote.map { it.syncId }.toSet()
-        local.values.filter { it.syncId !in keep }.forEach { repository.remove(it.id) }
-        return changed
+        local.values.filter { it.syncId !in keep }.forEach {
+            repository.deleteRows(it.id)
+            logins.removed += it.id
+        }
     }
 
     /** Playlists added before sync existed get their sync id now. */
     private suspend fun withSyncIds(): List<SourceEntity> = db.sources().getAll().map { s ->
-        if (s.syncId.isNotBlank()) s else s.copy(syncId = UUID.randomUUID().toString()).also { db.sources().update(it) }
+        if (s.syncId.isNotBlank()) s else s.copy(syncId = UUID.randomUUID().toString()).also { db.sources().setSyncId(it.id, it.syncId) }
     }
 
     private companion object {
@@ -190,3 +227,11 @@ class ProfileBridge(
         const val HISTORY_DAYS = 90L
     }
 }
+
+/**
+ * A playlist's login is saved but can't be opened. Syncing without it would look like you had removed the
+ * playlist, and take it off your other TVs.
+ */
+class UnreadableLoginException : Exception(
+    "A saved login on this TV couldn't be read, so nothing was synced. Remove that playlist and add it again."
+)

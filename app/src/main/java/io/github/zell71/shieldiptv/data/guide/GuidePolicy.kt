@@ -4,22 +4,38 @@ import java.util.concurrent.TimeUnit
 
 /** When to fetch a guide again: by how much guide is left, not by how often the app opens. */
 object GuidePolicy {
-    /** Fetch again once the saved guide has less than this left. */
+    /** A channel counts as covered while its saved guide has at least this long left. */
     val refetchWhenLeft = TimeUnit.HOURS.toMillis(24)
 
     /** After a failed or skipped try, wait at least this long before trying on its own again. */
     val retryGap = TimeUnit.HOURS.toMillis(2)
 
-    /** Past programmes kept for context. */
-    val keepPast = TimeUnit.DAYS.toMillis(2)
+    /** Fetch again once fewer than this many in a hundred channels are covered. */
+    private const val COVERED_PERCENT = 80
+
+    private const val PAST_DAYS = 2
+    private const val LONGEST_PAST_DAYS = 7
+
+    /**
+     * How many days of past programmes to keep for a channel: as many as you can replay, up to a week, and
+     * two for context on every channel.
+     */
+    fun keepPastDays(archiveDays: Int): Int = archiveDays.coerceAtMost(LONGEST_PAST_DAYS).coerceAtLeast(PAST_DAYS)
+
+    fun keepPast(archiveDays: Int): Long = TimeUnit.DAYS.toMillis(keepPastDays(archiveDays).toLong())
 
     /** How far ahead a download is read. */
     val readAhead = TimeUnit.DAYS.toMillis(8)
 
-    fun shouldFetch(coversUntil: Long?, lastChecked: Long?, now: Long, force: Boolean): Boolean {
+    /**
+     * [channels] have any guide saved, and [covered] of those run past [refetchWhenLeft] from now. Counting
+     * channels means one full channel can't hide that the rest have run out.
+     */
+    fun shouldFetch(channels: Int, covered: Int, lastChecked: Long?, now: Long, force: Boolean): Boolean {
         if (force) return true
-        if (lastChecked != null && now - lastChecked < retryGap) return false
-        return coversUntil == null || coversUntil - now < refetchWhenLeft
+        // A clock that was wrong and got put right can leave the last check in the future.
+        if (lastChecked != null && now - lastChecked in 0 until retryGap) return false
+        return channels == 0 || covered * 100 < channels * COVERED_PERCENT
     }
 }
 

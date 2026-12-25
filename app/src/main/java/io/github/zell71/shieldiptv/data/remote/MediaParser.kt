@@ -71,11 +71,12 @@ data class SeriesDetails(
 object MediaParser {
     private val json = Json { isLenient = true; ignoreUnknownKeys = true }
 
-    fun parseMovies(body: String): List<XtreamMovie> = parseMovies(XtreamParser.objects(body.byteInputStream()))
+    fun parseMovies(body: String): List<XtreamMovie> = parseMovies(XtreamParser.objects(body.byteInputStream())) { it }
 
-    fun parseMovies(items: Sequence<JsonObject>): List<XtreamMovie> = items.mapNotNull { o ->
+    /** Turns each movie straight into what's saved, so a long list is never held twice. */
+    fun <T> parseMovies(items: Sequence<JsonObject>, map: (XtreamMovie) -> T): List<T> = items.mapNotNull { o ->
         val id = o.str("stream_id") ?: return@mapNotNull null
-        XtreamMovie(
+        map(XtreamMovie(
             streamId = id,
             name = o.str("name")?.takeIf { it.isNotBlank() } ?: "Movie $id",
             categoryId = o.str("category_id") ?: "",
@@ -84,14 +85,14 @@ object MediaParser {
             addedAt = o.str("added")?.toLongOrNull()?.times(1000),
             extension = o.str("container_extension")?.takeIf { it.isNotBlank() } ?: "mp4",
             tmdbId = (o.str("tmdb") ?: o.str("tmdb_id"))?.takeIf { it.isNotBlank() && it != "0" },
-        )
+        ))
     }.toList()
 
-    fun parseSeries(body: String): List<XtreamSeries> = parseSeries(XtreamParser.objects(body.byteInputStream()))
+    fun parseSeries(body: String): List<XtreamSeries> = parseSeries(XtreamParser.objects(body.byteInputStream())) { it }
 
-    fun parseSeries(items: Sequence<JsonObject>): List<XtreamSeries> = items.mapNotNull { o ->
+    fun <T> parseSeries(items: Sequence<JsonObject>, map: (XtreamSeries) -> T): List<T> = items.mapNotNull { o ->
         val id = o.str("series_id") ?: return@mapNotNull null
-        XtreamSeries(
+        map(XtreamSeries(
             seriesId = id,
             name = o.str("name")?.takeIf { it.isNotBlank() } ?: "Series $id",
             categoryId = o.str("category_id") ?: "",
@@ -103,7 +104,7 @@ object MediaParser {
             rating = o.str("rating")?.toDoubleOrNull()?.takeIf { it > 0 },
             updatedAt = o.str("last_modified")?.toLongOrNull()?.times(1000),
             tmdbId = (o.str("tmdb") ?: o.str("tmdb_id"))?.takeIf { it.isNotBlank() && it != "0" },
-        )
+        ))
     }.toList()
 
     fun parseMovieInfo(body: String): MovieDetails {
@@ -164,9 +165,6 @@ object MediaParser {
         is JsonArray -> element.flatMap { (it as? JsonArray) ?: listOf(it) }.mapNotNull { it as? JsonObject }
         else -> emptyList()
     }
-
-    private fun objects(body: String): List<JsonObject> =
-        (json.parseToJsonElement(body) as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()
 
     private fun JsonObject.firstUrl(key: String): String? = when (val v = this[key]) {
         is JsonArray -> v.firstNotNullOfOrNull { (it as? JsonPrimitive)?.content.cleanUrl() }

@@ -55,13 +55,15 @@ data class CategoryEntity(
 @Entity(
     tableName = "channels",
     primaryKeys = ["sourceId", "streamId"],
-    indices = [Index(value = ["sourceId", "categoryId"])],
+    indices = [Index(value = ["sourceId", "categoryId"]), Index(value = ["sourceId", "channelKey"])],
 )
 data class ChannelEntity(
     val sourceId: Long,
     val streamId: String,
     val name: String,
     val baseName: String,
+    /** Country and tidied name (see ChannelKeys), which favourites, groups and history refer to. */
+    val channelKey: String,
     val qualities: String,
     val categoryId: String,
     val logoUrl: String?,
@@ -95,7 +97,7 @@ data class ProgrammeEntity(
     val description: String?,
 )
 
-/** A favourite channel, kept by its tidied name so every version of it counts. */
+/** A favourite channel, kept by its key so every version of it counts. */
 @Entity(tableName = "favourites", primaryKeys = ["sourceId", "channelKey"])
 data class FavouriteEntity(
     val sourceId: Long,
@@ -143,7 +145,7 @@ data class CustomGroupEntity(
     val createdAt: Long,
 )
 
-/** A channel in one of your groups, by its tidied name so every version of it counts. */
+/** A channel in one of your groups, by its key so every version of it counts. */
 @Entity(tableName = "custom_group_channels", primaryKeys = ["groupId", "channelKey"], indices = [Index("sourceId")])
 data class CustomGroupChannelEntity(
     val groupId: Long,

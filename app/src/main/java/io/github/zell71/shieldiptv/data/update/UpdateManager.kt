@@ -11,12 +11,15 @@ import androidx.core.content.FileProvider
 import io.github.zell71.shieldiptv.BuildConfig
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -32,6 +35,8 @@ data class UpdateUiState(
     val progress: Float = 0f,
     val message: String? = null,
     val checkedAt: Long? = null,
+    /** Whether test builds are offered as well as full releases. */
+    val includeTests: Boolean = false,
 )
 
 /**
@@ -47,36 +52,54 @@ class UpdateManager(
     private val repo: String = BuildConfig.UPDATE_REPO,
 ) {
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
-    private val _state = MutableStateFlow(UpdateUiState(checkedAt = prefs.getLong(KEY_CHECKED, 0).takeIf { it > 0 }))
+    private val _state = MutableStateFlow(
+        UpdateUiState(checkedAt = prefs.getLong(KEY_CHECKED, 0).takeIf { it > 0 }, includeTests = prefs.getBoolean(KEY_TESTS, false))
+    )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
 
     private var found: Pair<ReleaseInfo, VersionInfo>? = null
     private var job: Job? = null
 
-    /** On launch: looks again only if the last look was over a day ago. */
+    /** On launch: clears away a download that's no longer needed, then looks again if it's time to. */
     fun checkIfDue() {
-        val last = prefs.getLong(KEY_CHECKED, 0)
-        if (System.currentTimeMillis() - last > DAY_MS) check()
+        scope.launch {
+            deleteOldDownloads()
+            if (UpdateSchedule.isDue(prefs.getLong(KEY_CHECKED, 0), prefs.getLong(KEY_FAILED, 0), System.currentTimeMillis())) check()
+        }
     }
+
+    /** Offers test builds too, or stops offering them, and looks again straight away. */
+    fun setIncludeTests(include: Boolean) {
+        prefs.edit().putBoolean(KEY_TESTS, include).apply()
+        job?.cancel()
+        job = null
+        found = null
+        _state.update { it.copy(includeTests = include, phase = UpdatePhase.Idle, newVersion = null, message = null) }
+        check()
+    }
+
+    /** Says in the card why a press led nowhere. */
+    fun explain(message: String) = _state.update { it.copy(message = message) }
 
     fun check() {
         if (job?.isActive == true) return
         job = scope.launch {
-            _state.value = _state.value.copy(phase = UpdatePhase.Checking, message = null)
-            val result = runCatching { findNewest() }
-            val now = System.currentTimeMillis()
-            prefs.edit().putLong(KEY_CHECKED, now).apply()
-            _state.value = result.fold(
-                onSuccess = { newest ->
-                    found = newest
-                    if (newest == null) {
-                        _state.value.copy(phase = UpdatePhase.UpToDate, newVersion = null, checkedAt = now)
-                    } else {
-                        _state.value.copy(phase = UpdatePhase.Available, newVersion = newest.second.versionName, checkedAt = now)
-                    }
-                },
-                onFailure = { _state.value.copy(phase = UpdatePhase.Failed, message = "Couldn't reach GitHub to look for updates.", checkedAt = now) },
-            )
+            _state.update { it.copy(phase = UpdatePhase.Checking, message = null) }
+            try {
+                val newest = findNewest(_state.value.includeTests)
+                ensureActive()
+                val now = System.currentTimeMillis()
+                prefs.edit().putLong(KEY_CHECKED, now).remove(KEY_FAILED).apply()
+                found = newest
+                val phase = if (newest == null) UpdatePhase.UpToDate else UpdatePhase.Available
+                _state.update { it.copy(phase = phase, newVersion = newest?.second?.versionName, checkedAt = now) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Only a look that worked counts as today's.
+                prefs.edit().putLong(KEY_FAILED, System.currentTimeMillis()).apply()
+                _state.update { it.copy(phase = UpdatePhase.Failed, message = "Couldn't reach GitHub to look for updates.") }
+            }
         }
     }
 
@@ -85,12 +108,16 @@ class UpdateManager(
         val (release, version) = found ?: return
         if (job?.isActive == true) return
         job = scope.launch {
-            _state.value = _state.value.copy(phase = UpdatePhase.Downloading, progress = 0f, message = null)
-            val result = runCatching { fetchApk(release, version) }
-            _state.value = result.fold(
-                onSuccess = { _state.value.copy(phase = UpdatePhase.Ready, progress = 1f) },
-                onFailure = { _state.value.copy(phase = UpdatePhase.Failed, message = it.message ?: "The download didn't finish.") },
-            )
+            _state.update { it.copy(phase = UpdatePhase.Downloading, progress = 0f, message = null) }
+            try {
+                fetchApk(release, version)
+                _state.update { it.copy(phase = UpdatePhase.Ready, progress = 1f) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val why = (e as? UpdateException)?.message ?: "The download didn't finish. Check for updates to try again."
+                _state.update { it.copy(phase = UpdatePhase.Failed, message = why) }
+            }
         }
     }
 
@@ -111,13 +138,22 @@ class UpdateManager(
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
-    private suspend fun findNewest(): Pair<ReleaseInfo, VersionInfo>? = withContext(Dispatchers.IO) {
-        val releases = UpdateParser.parseReleases(get("https://api.github.com/repos/$repo/releases?per_page=10"))
-        for (release in releases) {
-            val version = UpdateParser.parseVersion(get(release.versionUrl)) ?: continue
-            return@withContext if (version.versionCode > BuildConfig.VERSION_CODE) release to version else null
-        }
-        null
+    private suspend fun findNewest(includeTests: Boolean): Pair<ReleaseInfo, VersionInfo>? = withContext(Dispatchers.IO) {
+        val candidates = UpdateParser.parseReleases(get("https://api.github.com/repos/$repo/releases?per_page=10"), repo)
+            .filter { includeTests || !it.prerelease }
+            // One release with a broken file doesn't hide the others.
+            .mapNotNull { release ->
+                runCatching { UpdateParser.parseVersion(get(release.versionUrl)) }.getOrNull()?.let { release to it }
+            }
+        UpdateParser.pick(candidates, BuildConfig.VERSION_CODE, includeTests)
+    }
+
+    /** A download that's already installed, or was cut short, only takes up space. */
+    private suspend fun deleteOldDownloads() = withContext(Dispatchers.IO) {
+        val folder = apkFile().parentFile?.takeIf { it.exists() } ?: return@withContext
+        if (job?.isActive == true) return@withContext
+        val saved = apkFile().takeIf { it.exists() }?.let { archiveInfo(context.packageManager, it.path) }
+        if (saved == null || saved.longVersionCode <= BuildConfig.VERSION_CODE) folder.deleteRecursively()
     }
 
     private suspend fun fetchApk(release: ReleaseInfo, version: VersionInfo) = withContext(Dispatchers.IO) {
@@ -136,10 +172,11 @@ class UpdateManager(
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        ensureActive()
                         out.write(buffer, 0, n)
                         digest.update(buffer, 0, n)
                         done += n
-                        if (total > 0) _state.value = _state.value.copy(progress = (done.toFloat() / total).coerceIn(0f, 1f))
+                        if (total > 0) _state.update { it.copy(progress = (done.toFloat() / total).coerceIn(0f, 1f)) }
                     }
                 }
             }
@@ -150,7 +187,10 @@ class UpdateManager(
             throw UpdateException("The download didn't match what the release lists, so it wasn't kept.")
         }
         checkSameApp(part, version)
-        part.renameTo(target)
+        if (!part.renameTo(target)) {
+            part.copyTo(target, overwrite = true)
+            part.delete()
+        }
     }
 
     /** Refuses an APK that isn't this app, isn't newer, or is signed with a different key. */
@@ -200,7 +240,8 @@ class UpdateManager(
 
     private companion object {
         const val KEY_CHECKED = "checkedAt"
-        const val DAY_MS = 24 * 60 * 60 * 1000L
+        const val KEY_FAILED = "failedAt"
+        const val KEY_TESTS = "include_test_builds"
     }
 }
 
