@@ -57,7 +57,7 @@ The app runs on Fire TV devices with Fire OS 7 or 8 (Android 9 or 11). It doesn'
 3. In Downloader, open the APK's address from the repository's Releases page (test builds are pre-releases named test-...).
 4. Open the APK and press Install. The app appears under Your Apps as Shield IPTV.
 
-To make a new test build, create a pre-release on main whose tag starts with `test-` on the Releases page. The build attaches the debug APK to it a few minutes later.
+To make a new test build, create a pre-release on main whose tag starts with `test-` on the Releases page. The build attaches an APK to it a few minutes later: the signed one once you've added a signing key (below), otherwise the debug one.
 
 ## A signing key, so updates install over the old version
 
@@ -88,3 +88,7 @@ it's lost, no future build can update the installed app.
 From then on, test releases carry the signed build. The first one still needs one last uninstall,
 because the old app was signed with a throwaway key. After that, every new release installs over
 the old one and keeps your playlists and settings.
+
+Test releases are offered in Settings only after you switch on **Test builds** there. A test release
+made without the key is never offered as an update, because Android would refuse to install it. A
+full release (any tag that doesn't start with `test-`) needs the key, and its build fails without it.

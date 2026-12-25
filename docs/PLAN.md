@@ -38,7 +38,7 @@ The first version (MVP) is a working live TV app you’d use daily; on-demand di
 
 ## How each feature works
 
-Everything comes from three places: your provider’s Xtream API, its XMLTV guide, and TMDB for what’s popular. Your watch history never leaves the Shield.
+Everything comes from three places: your provider’s Xtream API, its XMLTV guide, and TMDB for what’s popular. Your watch history stays on the TV unless you turn on sync, which keeps an encrypted copy in your own Google Drive.
 
 ### Xtream sources
 
@@ -93,7 +93,7 @@ Above the rows sits a Live now banner that cycles through what’s on your favou
 
 Xtream doesn’t send any popularity data, but most movies and series in its lists carry a TMDB number. That makes TMDB, which many media apps use, the way this app builds these rows.
 
-1. Fetch TMDB’s lists: trending movies and TV this week, popular movies and TV, and upcoming movies for Australia.
+1. Fetch TMDB’s lists: trending movies and TV this week, popular movies and TV, and upcoming movies for the country the TV is set to.
 2. Keep only the titles your provider has, matched on TMDB number, in TMDB’s order.
 3. Where a provider leaves the TMDB number blank or at 0, match on a cleaned-up title and year with TMDB’s search, and save the result.
 
@@ -120,13 +120,13 @@ For older audio formats some channels use, the Media3 FFmpeg audio extension can
 
 ## Data and your logins
 
-Everything lives in a local database on the Shield, and your Xtream username and password stay on the device only.
+Everything lives in a local database on the TV. Your Xtream username and password go only to your provider and, if you turn on sync, into the encrypted copy in your own Google Drive.
 
-- **Logins:** typed in on the Shield, stored encrypted with Android Keystore, and never put in the code, the repository, logs or this doc. The TMDB key is kept the same way.
+- **Logins:** typed in on the TV, stored encrypted with Android Keystore, and never put in the code, the repository, logs or this doc. The TMDB key is kept the same way.
 - **Links carry the password:** Xtream playback links include your username and password, so the app never logs or shares them.
 - **Connection limits:** the app stops one stream before starting the next, so it stays inside your plan’s allowed connections.
 - **What’s stored:** sources, categories and your cleanup rules, channels, guide programmes, movies, series and episodes, favourites, watch history, and saved TMDB matches.
-- **Size:** the guide keeps only its window (about 3 days ahead), and history older than 90 days is trimmed.
+- **Size:** the guide keeps about 3 days ahead and as many past days as your channels' catch-up needs, and history older than 90 days is trimmed.
 - **Sync:** optional, encrypted on the TV, and kept in each person's own Google Drive app folder (see SECURITY.md).
 
 ## Build plan
