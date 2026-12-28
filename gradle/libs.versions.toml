@@ -1,6 +1,6 @@
 # Known-good set as of mid 2025. Android Studio will offer newer versions; take them one at a time.
 [versions]
-agp = "8.11.1"
+agp = "9.5.3"
 kotlin = "2.2.0"
 ksp = "2.2.0-2.0.2"
 coreKtx = "1.16.0"
