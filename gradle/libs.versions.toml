@@ -19,7 +19,7 @@ work = "2.10.1"
 coil = "2.7.0"
 roborazzi = "1.46.1"
 robolectric = "4.15.1"
-bouncycastle = "1.83"
+bouncycastle = "1.87"
 zxing = "3.5.3"
 
 [libraries]
